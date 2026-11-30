@@ -1,0 +1,18 @@
+.env
+.env.*
+!.env.example
+node_modules/
+__pycache__/
+.venv/
+dist/
+.next/
+.DS_Store
+Thumbs.db
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+# local runtime state
+runs/
+logs/
+work/
+.phoenix/
