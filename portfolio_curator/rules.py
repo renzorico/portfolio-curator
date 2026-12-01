@@ -1,0 +1,68 @@
+"""Deterministic rules: exclusions, recency, tiers and actions. No model involved."""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime
+
+from portfolio_curator.config import Config
+from portfolio_curator.models import Action, RepoSnapshot, Tier
+
+RECENT_DAYS = 30
+SEMI_RECENT_DAYS = 180
+
+
+def exclusion_reason(meta: dict, config: Config) -> str | None:
+    name = meta["name"]
+    filters = config.filters
+    if filters.exclude_forks and meta.get("isFork"):
+        return "fork"
+    if filters.exclude_archived and meta.get("isArchived"):
+        return "archived"
+    if name in filters.exclude_repos:
+        return "excluded in config"
+    for pattern in filters.exclude_name_patterns:
+        if re.search(pattern, name):
+            return f"name matches {pattern} (course exercise or dotfiles)"
+    return None
+
+
+def is_publishable(meta: dict, config: Config) -> bool:
+    return not meta.get("isPrivate") or meta["name"] in config.filters.private_allowlist
+
+
+def recency_score(pushed_at: str, now: datetime) -> int:
+    pushed = datetime.fromisoformat(pushed_at.replace("Z", "+00:00"))
+    age_days = (now - pushed).days
+    if age_days <= RECENT_DAYS:
+        return 2
+    if age_days <= SEMI_RECENT_DAYS:
+        return 1
+    return 0
+
+
+def tier_for(total: int, config: Config) -> Tier:
+    if total >= config.tiers.featured:
+        return "featured"
+    if total >= config.tiers.standard:
+        return "standard"
+    if total >= config.tiers.archive:
+        return "archive"
+    return "skip"
+
+
+def action_for(repo: RepoSnapshot, tier: Tier) -> Action:
+    """What the Publisher may do. Hand-written entries are never overwritten."""
+    if not repo.publishable:
+        return "none"
+    existing = repo.existing_entry
+    if existing is not None:
+        if existing.get("source") != "agent":
+            return "keep"
+        return "keep" if tier == "skip" else "update"
+    return "none" if tier == "skip" else "create"
+
+
+def slug_for(repo_name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", repo_name.lower()).strip("-")
+    return slug or "project"

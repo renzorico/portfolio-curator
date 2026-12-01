@@ -1,0 +1,56 @@
+# portfolio-curator configuration. No secrets here: tokens live in the macOS Keychain.
+
+owner = "renzorico"
+portfolio_repo = "renzorico/terminal-portfolio"
+base_branch = "master"
+branch_prefix = "curator/"
+# Local checkout the Publisher owns. It is reset on every run; never point it at a checkout you edit.
+workdir = "work/terminal-portfolio"
+lookback_days = 7
+
+[keychain]
+# Two fine-grained tokens, so the one that can write only sees terminal-portfolio.
+read_service = "portfolio-curator-github-read"
+write_service = "portfolio-curator-github-write"
+account = "renzorico"
+
+[filters]
+exclude_forks = true
+exclude_archived = false
+# Le Wagon exercise repos and dotfiles. Regexes on the repo name.
+exclude_name_patterns = ["^data-", "^dotfiles"]
+# The portfolio site itself is not a portfolio project.
+exclude_repos = ["terminal-portfolio"]
+# Private repos are scored but never written to the public PR unless listed here.
+private_allowlist = []
+
+[models]
+analyst = "qwen3:14b"
+judge = "qwen3:14b"
+writer = "qwen2.5:14b-instruct"
+fact_checker = "qwen3:14b"
+
+[ollama]
+base_url = "http://127.0.0.1:11434"
+num_ctx = 16384
+# Hard cap on generated tokens per call: grammar-constrained JSON can otherwise loop.
+num_predict = 3072
+temperature = 0.0
+request_timeout_seconds = 600
+
+[limits]
+readme_max_chars = 14000
+max_claims = 12
+max_metrics = 6
+max_writer_revisions = 1
+
+[tiers]
+# Thresholds on the judge's total score (0-10).
+featured = 8
+standard = 6
+archive = 4
+
+[tracing]
+enabled = true
+collector_endpoint = "http://127.0.0.1:6006/v1/traces"
+project = "portfolio-curator"
