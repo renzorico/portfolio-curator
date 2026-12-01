@@ -47,9 +47,8 @@ def ollama_exposed() -> bool:
 
 
 def _installed_models(config: Config) -> set[str]:
-    with urllib.request.urlopen(
-        f"{config.ollama.base_url}/api/tags", timeout=5
-    ) as response:  # noqa: S310
+    url = f"{config.ollama.base_url}/api/tags"  # base_url is validated as loopback
+    with urllib.request.urlopen(url, timeout=5) as response:  # noqa: S310
         return {model["name"] for model in json.load(response)["models"]}
 
 

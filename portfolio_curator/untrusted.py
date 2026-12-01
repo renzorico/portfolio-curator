@@ -94,8 +94,11 @@ def quote_found(lines: list[str], quote: str, line: int, window: int = 2) -> int
         return None
     candidates = list(range(max(1, line - window), min(len(lines), line + window) + 1))
     candidates += [n for n in range(1, len(lines) + 1) if n not in candidates]
-    for number in candidates:
-        for span in (1, 2, 3):
+    # Single-line matches win over quotes wrapped across lines.
+    for span in (1, 2, 3):
+        for number in candidates:
+            if not normalize_for_match(lines[number - 1]):
+                continue  # a wrapped quote starts on a non-empty line
             chunk = " ".join(lines[number - 1 : number - 1 + span])
             if needle in normalize_for_match(chunk):
                 return number
@@ -106,7 +109,7 @@ NUMBER_PATTERN = re.compile(r"\d[\d,.]*\d|\d")
 
 
 def numbers_in(text: str) -> set[str]:
-    """Numbers as digit strings without thousands separators: '74,848' -> '74848', '0.55' -> '0.55'."""
+    """Numbers as digit strings without thousands separators: '74,848' -> '74848'."""
     found = set()
     for token in NUMBER_PATTERN.findall(text):
         cleaned = token.replace(",", "")

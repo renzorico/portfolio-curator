@@ -145,7 +145,7 @@ class GitHubClient:
         return json.loads(response.body).get("sha")
 
     def commit_count(self, full_name: str, since_iso: str | None = None) -> int:
-        """Commits on the default branch, optionally since a timestamp. Uses the Link header trick."""
+        """Commits on the default branch, optionally since a timestamp (Link header trick)."""
         query = "per_page=1" + (f"&since={quote(since_iso)}" if since_iso else "")
         return self._count(f"repos/{self._check_repo(full_name)}/commits?{query}")
 

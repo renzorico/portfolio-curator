@@ -60,7 +60,8 @@ Rules:
 - A claim is one short factual statement. Its `quote` is copied exactly from ONE README line
   (without the "L12: " prefix) and `line` is that line's number. If no line says it, leave it out.
 - `field` says where the claim belongs: problem (why it exists), data (sources, size),
-  approach (method, architecture), challenge (hard part solved), result (what it produces or achieved).
+  approach (method, architecture), challenge (hard part solved),
+  result (what it produces or achieved).
 - Metrics are only numbers written in the README: dataset sizes, accuracy, counts, users.
   Copy `value` exactly as written; the quote must contain it. Never compute, round or estimate.
 - category is one of: ai-systems (LLM/agent systems), ml (trained models), analysis (data analysis,

@@ -35,7 +35,7 @@ select = ["E", "F", "I", "B", "UP", "S"]
 ignore = ["S603", "S607"]  # subprocess with fixed argv lists is the design; see portfolio_curator/github.py
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S101"]
+"tests/*" = ["S101", "S105"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

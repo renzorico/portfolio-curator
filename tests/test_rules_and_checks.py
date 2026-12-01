@@ -1,0 +1,215 @@
+from datetime import UTC, datetime
+
+import pytest
+
+from portfolio_curator import rules
+from portfolio_curator.config import load_config
+from portfolio_curator.evals import tier_metrics
+from portfolio_curator.llm import Telemetry
+from portfolio_curator.models import (
+    Claim,
+    Decision,
+    Draft,
+    FieldDraft,
+    MetricClaim,
+    Rejection,
+    RepoFacts,
+    RepoSnapshot,
+)
+from portfolio_curator.nodes.fact_checker import check_draft
+from portfolio_curator.runlog import build_run_log
+
+CONFIG = load_config()
+
+
+def _meta(name, **extra):
+    return {
+        "name": name,
+        "isFork": False,
+        "isArchived": False,
+        "isPrivate": False,
+        **extra,
+    }
+
+
+@pytest.mark.parametrize(
+    ("meta", "excluded"),
+    [
+        (_meta("data-sql-queries"), True),
+        (_meta("dotfiles"), True),
+        (_meta("legalize-co", isFork=True), True),
+        (_meta("terminal-portfolio"), True),
+        (_meta("wimbledon-predictor"), False),
+        (_meta("my-data-project"), False),
+    ],
+)
+def test_exclusions(meta, excluded):
+    assert (rules.exclusion_reason(meta, CONFIG) is not None) == excluded
+
+
+def test_private_repos_not_publishable_unless_allowlisted():
+    assert not rules.is_publishable(_meta("secret", isPrivate=True), CONFIG)
+    allowlisted = CONFIG.model_copy(
+        update={
+            "filters": CONFIG.filters.model_copy(
+                update={"private_allowlist": ["secret"]}
+            )
+        }
+    )
+    assert rules.is_publishable(_meta("secret", isPrivate=True), allowlisted)
+
+
+def _repo(**extra):
+    base = dict(
+        full_name="renzorico/x",
+        name="x",
+        url="https://github.com/renzorico/x",
+        private=False,
+        publishable=True,
+        fork=False,
+        archived=False,
+        pushed_at="2026-11-30T10:00:00Z",
+    )
+    return RepoSnapshot(**{**base, **extra})
+
+
+def test_manual_entries_are_never_overwritten():
+    manual = _repo(existing_entry={"source": "manual"})
+    agent = _repo(existing_entry={"source": "agent"})
+    assert rules.action_for(manual, "featured") == "keep"
+    assert rules.action_for(agent, "standard") == "update"
+    assert rules.action_for(_repo(), "standard") == "create"
+    assert rules.action_for(_repo(), "skip") == "none"
+    assert rules.action_for(_repo(publishable=False), "featured") == "none"
+
+
+def test_tiers_and_recency():
+    now = datetime(2026, 12, 1, tzinfo=UTC)
+    assert rules.recency_score("2026-11-30T00:00:00Z", now) == 2
+    assert rules.recency_score("2026-07-01T00:00:00Z", now) == 1
+    assert rules.recency_score("2024-01-01T00:00:00Z", now) == 0
+    assert [rules.tier_for(t, CONFIG) for t in (10, 6, 4, 3)] == [
+        "featured",
+        "standard",
+        "archive",
+        "skip",
+    ]
+
+
+FACTS = RepoFacts(
+    repo="renzorico/x",
+    title="X",
+    one_liner="x",
+    category="ml",
+    stack=["python"],
+    claims=[
+        Claim(
+            id="c1",
+            field="data",
+            text="74,848 matches",
+            quote="74,848 ATP matches",
+            line=1,
+        ),
+        Claim(id="c2", field="result", text="invented", quote="nope", line=2),
+    ],
+    metrics=[
+        MetricClaim(
+            id="m1", label="matches", value="74,848", quote="74,848 ATP", line=1
+        )
+    ],
+)
+
+
+def _draft(**fields):
+    base = {
+        name: FieldDraft(text="A model.", cites=["c1"])
+        for name in ("summary", "problem", "data", "approach", "challenge", "result")
+    }
+    base["title"] = FieldDraft(text="X", cites=[])
+    base.update(fields)
+    return Draft(
+        repo="renzorico/x", revision=0, entry={}, fields=base, metric_ids=["m1"]
+    )
+
+
+def test_draft_passes_when_numbers_come_from_cited_quotes():
+    rejections, _ = check_draft(
+        _repo(),
+        FACTS,
+        _draft(data=FieldDraft(text="Trained on 74,848 matches.", cites=["c1"])),
+        ["c1"],
+        ["m1"],
+    )
+    assert rejections == []
+
+
+def test_draft_rejects_invented_numbers_and_rejected_citations():
+    rejections, feedback = check_draft(
+        _repo(),
+        FACTS,
+        _draft(
+            result=FieldDraft(text="Reached 99% accuracy.", cites=["c1"]),
+            approach=FieldDraft(text="Did a thing.", cites=["c2"]),
+            problem=FieldDraft(text="No citation.", cites=[]),
+        ),
+        ["c1"],
+        ["m1"],
+    )
+    reasons = {r.item: r.reason for r in rejections}
+    assert reasons["result"] == "unsupported number"
+    assert reasons["approach"].startswith("cites rejected facts")
+    assert reasons["problem"] == "cites no fact"
+    assert len(feedback) == 3
+
+
+def test_tier_metrics():
+    pairs = [
+        ("featured", "featured"),
+        ("standard", "featured"),
+        ("skip", "skip"),
+        ("archive", "skip"),
+    ]
+    metrics = tier_metrics(pairs)
+    assert metrics["accuracy"] == 0.5
+    assert metrics["perTier"]["featured"]["precision"] == 0.5
+    assert metrics["perTier"]["featured"]["recall"] == 1.0
+    assert metrics["perTier"]["skip"]["recall"] == 1.0
+    assert metrics["withinOneTier"] == 1.0
+    assert (
+        metrics["confusion"]["matrix"][1][0] == 1
+    )  # expected standard, predicted featured
+
+
+def test_run_log_hides_private_repo_names():
+    private = _repo(
+        full_name="renzorico/secret", name="secret", private=True, publishable=False
+    )
+    decision = Decision(
+        repo="renzorico/secret",
+        tier="standard",
+        action="none",
+        total=6,
+        scores={},
+        reason="total 6/10",
+    )
+    rejection = Rejection(
+        repo="renzorico/secret",
+        stage="analyst",
+        item="c1",
+        text="(private)",
+        reason="quote not in README",
+    )
+    now = datetime(2026, 12, 1, tzinfo=UTC)
+    log = build_run_log(
+        repos=[private],
+        decisions={"renzorico/secret": decision},
+        rejections=[rejection],
+        written={},
+        telemetry=Telemetry(),
+        started_at=now,
+        finished_at=now,
+        window_start=now,
+        build=None,
+        errors=0,
+    )
+    assert "secret" not in log.model_dump_json()

@@ -21,9 +21,7 @@ def _phoenix_up(endpoint: str) -> bool:
     parsed = urlparse(endpoint)
     root = f"{parsed.scheme}://{parsed.netloc}/"
     try:
-        with urllib.request.urlopen(
-            root, timeout=PROBE_TIMEOUT_SECONDS
-        ):  # noqa: S310 - loopback only
+        with urllib.request.urlopen(root, timeout=PROBE_TIMEOUT_SECONDS):  # noqa: S310
             return True
     except OSError:
         return False

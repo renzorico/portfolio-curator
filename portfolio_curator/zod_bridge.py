@@ -35,7 +35,7 @@ class ZodBridgeError(RuntimeError):
 
 
 def validate_with_zod(checkout: Path, entries: list[dict]) -> ZodReport:
-    """Validate `entries` with the zod schema in `checkout`. Needs node and that checkout's node_modules."""
+    """Validate `entries` with the zod schema in `checkout` (needs node + its node_modules)."""
     schema_path = checkout / SCHEMA_RELATIVE_PATH
     if not schema_path.is_file():
         raise ZodBridgeError(f"schema not found: {schema_path}")
