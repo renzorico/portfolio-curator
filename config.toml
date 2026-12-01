@@ -23,6 +23,8 @@ exclude_name_patterns = ["^data-", "^dotfiles"]
 exclude_repos = ["terminal-portfolio"]
 # Private repos are scored but never written to the public PR unless listed here.
 private_allowlist = []
+# Commit co-authors that are AI tools, not people (lowercase logins).
+ignore_contributors = ["claude", "copilot", "codex"]
 
 [models]
 analyst = "qwen3:14b"

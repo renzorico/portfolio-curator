@@ -159,14 +159,14 @@ def check_draft(
                 f"{field}: do not use facts {unverified}; they were rejected"
             )
             continue
-        allowed = name_numbers.union(*(numbers_in(by_id[i]) for i in item.cites))
-        extra = numbers_in(item.text) - allowed
+        # A number must come from a verified quote of this README (or the repo name).
+        extra = numbers_in(item.text) - all_verified_numbers
         if extra:
             rejections.append(
                 _reject(repo, "writer", field, item.text, "unsupported number")
             )
             feedback.append(
-                f"{field}: numbers {sorted(extra)} are not in the cited facts"
+                f"{field}: numbers {sorted(extra)} are not in any verified fact; remove them"
             )
 
     for metric_id in draft.metric_ids:

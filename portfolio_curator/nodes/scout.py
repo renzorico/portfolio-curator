@@ -80,7 +80,9 @@ def _snapshot(
             "languages": github.languages(snapshot.full_name),
             "commits_total": github.commit_count(snapshot.full_name),
             "commits_in_window": github.commit_count(snapshot.full_name, since),
-            "contributors": github.contributor_count(snapshot.full_name),
+            "contributors": github.contributor_count(
+                snapshot.full_name, frozenset(config.filters.ignore_contributors)
+            ),
             "head_sha": github.head_sha(snapshot.full_name),
         }
     )

@@ -41,6 +41,11 @@ def recency_score(pushed_at: str, now: datetime) -> int:
     return 0
 
 
+def featured_allowed(scores: dict) -> bool:
+    """Featured is the costliest mistake: require full 'shipped' and one sourced number."""
+    return scores["shipped"].score == 2 and scores["numbers_with_source"].score >= 1
+
+
 def tier_for(total: int, config: Config) -> Tier:
     if total >= config.tiers.featured:
         return "featured"

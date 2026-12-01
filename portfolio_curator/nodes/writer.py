@@ -49,7 +49,7 @@ class _Field(BaseModel):
 
 
 class WriterOutput(BaseModel):
-    title: str
+    title: str = Field(description="Human-readable project name, not the repo slug.")
     summary: _Field = Field(
         description=f"One sentence, at most {SUMMARY_MAX_LENGTH} characters."
     )
@@ -71,8 +71,10 @@ class WriterOutput(BaseModel):
 
 
 SYSTEM_PROMPT = f"""You write portfolio entries for a data scientist, for recruiters to read.
-Use ONLY the facts provided. Each field cites the ids of the facts it uses. Never add a number,
-name, tool or outcome that is not in a cited fact; if a field has little support, write less.
+Use ONLY the facts provided. Every field, including challenge, cites at least one fact id it
+relies on; for challenge, cite the approach or data fact that shows the hard part. Never add a
+number, date, name, tool or outcome that is not in a fact; if a field has little support, write
+less rather than guessing.
 Plain, specific English; no hype words (revolutionary, cutting-edge, seamless).
 summary: one sentence, max {SUMMARY_MAX_LENGTH} characters. Other fields: 1-2 sentences each.
 problem: why it exists. data: sources and size. approach: method. challenge: hardest part.

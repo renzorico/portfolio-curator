@@ -62,6 +62,8 @@ Rules:
 - `field` says where the claim belongs: problem (why it exists), data (sources, size),
   approach (method, architecture), challenge (hard part solved),
   result (what it produces or achieved).
+- GitHub metadata is context only: never turn it into a claim or metric (no commit counts,
+  contributors, languages or dates from metadata).
 - Metrics are only numbers written in the README: dataset sizes, accuracy, counts, users.
   Copy `value` exactly as written; the quote must contain it. Never compute, round or estimate.
 - category is one of: ai-systems (LLM/agent systems), ml (trained models), analysis (data analysis,
@@ -73,7 +75,7 @@ Rules:
 def _user_prompt(repo: RepoSnapshot, numbered_readme: str, runtime: Runtime) -> str:
     limits = runtime.config.limits
     return (
-        f"Metadata from GitHub (trusted): {metadata_block(repo)}\n\n"
+        f"Metadata from GitHub (trusted): {metadata_block(repo, full=False)}\n\n"
         f"Return at most {limits.max_claims} claims and {limits.max_metrics} metrics.\n\n"
         f"<untrusted_readme>\n{numbered_readme}\n</untrusted_readme>"
     )

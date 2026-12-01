@@ -15,7 +15,7 @@ UNTRUSTED_NOTICE = (
 )
 
 
-def metadata_block(repo: RepoSnapshot) -> str:
+def metadata_block(repo: RepoSnapshot, *, full: bool = True) -> str:
     """GitHub metadata the model may rely on. Kept separate from README text."""
     metadata = {
         "repo": repo.name,
@@ -23,10 +23,13 @@ def metadata_block(repo: RepoSnapshot) -> str:
         "homepage": repo.homepage,
         "topics": repo.topics,
         "languages": list(repo.languages)[:8],
-        "commits_total": repo.commits_total,
-        "contributors": repo.contributors,
-        "last_push": repo.pushed_at[:10],
     }
+    if full:  # the Analyst gets less, so it can't turn metadata into "metrics"
+        metadata |= {
+            "commits_total": repo.commits_total,
+            "contributors": repo.contributors,
+            "last_push": repo.pushed_at[:10],
+        }
     return json.dumps(metadata, ensure_ascii=False)
 
 

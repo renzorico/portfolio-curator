@@ -131,13 +131,17 @@ def judge_repo(
     }
     total = sum(score.score for score in scores.values())
     tier = rules.tier_for(total, runtime.config)
+    reason = f"total {total}/10"
+    if tier == "featured" and not rules.featured_allowed(scores):
+        tier = "standard"
+        reason += "; featured needs shipped=2 and a sourced number"
     return Decision(
         repo=repo.full_name,
         tier=tier,
         action=rules.action_for(repo, tier),
         total=total,
         scores=scores,
-        reason=f"total {total}/10",
+        reason=reason,
     )
 
 

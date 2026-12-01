@@ -71,7 +71,7 @@ def prepare_readme(raw: str, max_chars: int) -> PreparedReadme:
     )
 
 
-_MARKDOWN_NOISE = re.compile(r"[*_`>#|\[\]()]+")
+_MARKDOWN_NOISE = re.compile(r"[*_`>#|\[\]()'\"\u2018\u2019\u201c\u201d\u00ab\u00bb]+")
 _SPACES = re.compile(r"\s+")
 
 

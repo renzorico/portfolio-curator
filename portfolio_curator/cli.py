@@ -11,8 +11,10 @@ import socket
 import sys
 import urllib.request
 
+from pydantic import BaseModel
+
 from portfolio_curator import evals, rules
-from portfolio_curator.config import Config, load_config
+from portfolio_curator.config import PROJECT_ROOT, Config, load_config
 from portfolio_curator.github import GitHubClient
 from portfolio_curator.graph import build_graph
 from portfolio_curator.keychain import has_token, read_token
@@ -117,6 +119,19 @@ def _guard_ollama() -> None:
         )
 
 
+def save_local_state(final: dict, runtime: Runtime, kind: str) -> None:
+    """Full final state (facts, quotes, drafts) for debugging. runs/ is gitignored: local only."""
+    folder = PROJECT_ROOT / "runs" / runtime.run_date
+    folder.mkdir(parents=True, exist_ok=True)
+
+    def encode(value: object) -> object:
+        if isinstance(value, BaseModel):
+            return value.model_dump(mode="json", exclude={"readme"})
+        raise TypeError(type(value).__name__)
+
+    (folder / f"{kind}-state.json").write_text(json.dumps(final, default=encode, indent=1))
+
+
 def _invoke(runtime: Runtime) -> dict:
     graph = build_graph()
     return graph.invoke(
@@ -138,6 +153,7 @@ def cmd_run(config: Config, args: argparse.Namespace) -> int:
     runtime = _runtime(config, args, publish=not args.dry_run, explicit=None)
     runtime.only_repos = args.repos.split(",") if args.repos else None
     final = _invoke(runtime)
+    save_local_state(final, runtime, "run")
     print(json.dumps(final.get("publish", {}), indent=2))
     for error in final.get("errors", []):
         log.error("%s failed on %s: %s", error["node"], error["repo"], error["error"])
@@ -156,6 +172,7 @@ def cmd_eval(config: Config, args: argparse.Namespace) -> int:
     names = sorted(labels)[: args.limit] if args.limit else sorted(labels)
     runtime = _runtime(config, args, publish=False, explicit=names)
     final, seconds = evals.timed(_invoke, runtime)
+    save_local_state(final, runtime, "eval")
     results = evals.build_results(
         {n: labels[n] for n in names}, final, runtime, seconds
     )

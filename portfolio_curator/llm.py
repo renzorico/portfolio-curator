@@ -8,6 +8,7 @@ validation error appended.
 
 from __future__ import annotations
 
+import json
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -84,6 +85,10 @@ class LocalModels:
             format=schema.model_json_schema(),
             client_kwargs={"timeout": self._ollama.request_timeout_seconds},
         )
+        # `format` constrains decoding but the model never sees field descriptions
+        # (the Judge's rubric lives there), so the schema goes in the prompt too.
+        schema_text = json.dumps(schema.model_json_schema(), ensure_ascii=False)
+        system = f"{system}\n\nReply with JSON only, matching this JSON schema:\n{schema_text}"
         messages = [SystemMessage(system), HumanMessage(user)]
         last_error = ""
         for _attempt in range(MAX_ATTEMPTS):

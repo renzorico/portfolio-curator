@@ -149,9 +149,15 @@ class GitHubClient:
         query = "per_page=1" + (f"&since={quote(since_iso)}" if since_iso else "")
         return self._count(f"repos/{self._check_repo(full_name)}/commits?{query}")
 
-    def contributor_count(self, full_name: str) -> int:
-        return self._count(
-            f"repos/{self._check_repo(full_name)}/contributors?per_page=1&anon=1"
+    def contributor_count(self, full_name: str, ignore: frozenset[str] = frozenset()) -> int:
+        """Human contributors: bots and logins in `ignore` (AI co-authors) don't count."""
+        response = self._api(f"repos/{self._check_repo(full_name)}/contributors?per_page=100")
+        if response.status != 200 or not response.body.strip():
+            return 0
+        return sum(
+            1
+            for person in json.loads(response.body)
+            if person.get("type") != "Bot" and person.get("login", "").lower() not in ignore
         )
 
     def _count(self, path: str) -> int:

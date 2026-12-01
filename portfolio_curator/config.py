@@ -29,6 +29,7 @@ class FilterConfig(_Strict):
     exclude_name_patterns: list[str]
     exclude_repos: list[str]
     private_allowlist: list[str]
+    ignore_contributors: list[str] = []
 
 
 class ModelConfig(_Strict):
