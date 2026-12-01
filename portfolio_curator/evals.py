@@ -16,8 +16,16 @@ from collections import Counter
 from pathlib import Path
 
 from portfolio_curator.config import PROJECT_ROOT
-from portfolio_curator.models import Decision, FactCheck
-from portfolio_curator.runtime import Runtime
+from portfolio_curator.models import (
+    Decision,
+    Draft,
+    FactCheck,
+    Rejection,
+    RepoFacts,
+    RepoSnapshot,
+)
+from portfolio_curator.nodes.judge import judge
+from portfolio_curator.runtime import RUNTIME_KEY, Runtime
 
 LABELS_PATH = PROJECT_ROOT / "evals" / "labels.csv"
 RESULTS_DIR = PROJECT_ROOT / "evals" / "results"
@@ -178,13 +186,56 @@ def build_results(
     }
 
 
-def write_results(results: dict) -> Path:
+def write_results(results: dict, *, suffix: str = "", latest: bool = True) -> Path:
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     text = json.dumps(results, indent=2, ensure_ascii=False) + "\n"
-    dated = RESULTS_DIR / f"{results['evaluatedAt'][:10]}.json"
+    dated = RESULTS_DIR / f"{results['evaluatedAt'][:10]}{suffix}.json"
     dated.write_text(text)
-    (RESULTS_DIR / "latest.json").write_text(text)
+    if latest:
+        (RESULTS_DIR / "latest.json").write_text(text)
     return dated
+
+
+def latest_eval_state() -> Path:
+    """Most recent runs/<date>/eval-state.json written by `curator eval`."""
+    states = sorted((PROJECT_ROOT / "runs").glob("*/eval-state.json"))
+    if not states:
+        raise FileNotFoundError("no runs/<date>/eval-state.json; run `curator eval` first")
+    return states[-1]
+
+
+def load_eval_state(path: Path) -> dict:
+    """Rebuild the typed graph state saved by `curator eval` (READMEs are not saved)."""
+    raw = json.loads(path.read_text())
+    return {
+        "repos": [RepoSnapshot.model_validate(r) for r in raw.get("repos", [])],
+        "facts": {k: RepoFacts.model_validate(v) for k, v in raw.get("facts", {}).items()},
+        "checks": {k: FactCheck.model_validate(v) for k, v in raw.get("checks", {}).items()},
+        "drafts": {k: Draft.model_validate(v) for k, v in raw.get("drafts", {}).items()},
+        "draft_rejections": [
+            Rejection.model_validate(r) for r in raw.get("draft_rejections", [])
+        ],
+        "errors": [],
+    }
+
+
+def rejudge(state: dict, runtime: Runtime) -> dict:
+    """Re-run only the Judge on saved Analyst facts, to measure Judge/rule changes fast.
+
+    READMEs are re-fetched (the Judge re-verifies metric quotes against them), so a
+    README edited since the eval can shift line numbers; quote matching tolerates that.
+    Claim and timing metrics in the results describe the original eval, not this pass.
+    """
+    repos = []
+    for repo in state["repos"]:
+        if not repo.excluded_reason:
+            fetched = runtime.github.readme(repo.full_name)
+            repo = repo.model_copy(update={"readme": fetched[1] if fetched else None})
+        repos.append(repo)
+    judged = judge(
+        {**state, "repos": repos}, {"configurable": {RUNTIME_KEY: runtime}}
+    )
+    return {**state, "repos": repos, **judged}
 
 
 def timed(fn, *args, **kwargs) -> tuple[object, float]:

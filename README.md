@@ -29,7 +29,7 @@ instead of being swapped per repo on one GPU.
 |---|---|---|
 | Scout | none | Lists repos pushed in the last 7 days with `gh`: README, languages, homepage, commit counts, contributors, current portfolio entries. Applies exclusion rules (forks, `data-*` Le Wagon exercises, dotfiles). |
 | Analyst | qwen3:14b | Extracts claims and metrics from the README. Each one quotes a README line and gives its line number. |
-| Judge | qwen3:14b + rules | Scores five criteria, 0-2 each. The model scores real data, shipped end to end, and DA/DS relevance, and flags course exercises. Code scores "numbers with a source" (metrics whose quote is verified) and recency. The total gives the tier: featured ≥8, standard ≥6, archive ≥4, otherwise skip. Featured also needs shipped = 2 and at least one sourced number; otherwise the repo drops to standard. The Judge sees the Analyst's facts, never the raw README. |
+| Judge | qwen3:14b + rules | Scores five criteria, 0-2 each. The model scores real data, shipped end to end, and DA/DS relevance, and flags course exercises. Code scores "numbers with a source" (metrics whose quote is verified) and recency, and sets shipped to 2 when the repo links an http(s) homepage (the model tended to ignore it). The total gives the tier: featured ≥8, standard ≥6, archive ≥4, otherwise skip. Featured also needs shipped = 2 and at least one sourced number; otherwise the repo drops to standard. The Judge sees the Analyst's facts, never the raw README. |
 | Writer | qwen2.5:14b-instruct | Writes the entry's prose and picks `category`, `drawing.pen` and `drawing.motif` from the fixed enums. Every field cites fact ids. Code sets slug, links, role, status, order, dates and metric sources. |
 | Fact-checker | code + qwen3:14b | Code checks that every quote appears in the README near its line, that every number in a claim or metric appears in its own quote, that every number in a draft field appears in a verified quote from the same README, and that every field cites at least one verified fact. The model then checks that each quote supports its claim. Rejected drafts go back to the Writer once with feedback. Drafts that still fail are dropped. |
 | Publisher | none | Resets its own checkout of terminal-portfolio to `origin/master` and creates a `curator/<date>` branch. Writes the entries, the run log and the eval results, validates with the site's zod schema and runs `npm run build`. Then pushes the branch and opens a PR. It never pushes to master. |
@@ -127,6 +127,14 @@ How to read the results:
 - **`confusion`**: rows are my labels, columns are predictions, in the order featured, standard, archive, skip.
 - **`claims.unsupportedClaimRate`**: share of the Analyst's claims and metrics that the fact-checker rejected. This measures how often the model makes things up before checking. Published text has no unsupported claims by construction, because failing drafts are dropped. `draftFieldRejections*` shows how often the Writer added unsupported numbers, and whether one revision fixed them.
 - **`timing`**: wall time for the whole eval, seconds per repo, and per-node calls and tokens.
+
+To test a Judge or rule change without the hour-long eval, re-score the last eval's saved Analyst facts:
+
+```bash
+.venv/bin/curator rejudge
+```
+
+It re-fetches READMEs, runs only the Judge (about 5 min) and writes `evals/results/<date>-rejudge.json` with `"mode": "rejudge"`. It leaves `latest.json` alone, because its claim and timing numbers come from the original eval. Run `curator eval` before relying on the change in a PR.
 
 ## Tracing
 

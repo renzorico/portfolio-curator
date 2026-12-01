@@ -41,6 +41,16 @@ def recency_score(pushed_at: str, now: datetime) -> int:
     return 0
 
 
+def homepage_shipped_score(repo: RepoSnapshot) -> int:
+    """2 when the repo links an http(s) homepage: a live site is shipped end to end.
+
+    The model often ignores the homepage in metadata and scores such repos 1, so
+    this rule sets a floor; the Judge keeps the higher of rule and model scores.
+    """
+    homepage = (repo.homepage or "").strip()
+    return 2 if homepage.startswith(("https://", "http://")) else 0
+
+
 def featured_allowed(scores: dict) -> bool:
     """Featured is the costliest mistake: require full 'shipped' and one sourced number."""
     return scores["shipped"].score == 2 and scores["numbers_with_source"].score >= 1

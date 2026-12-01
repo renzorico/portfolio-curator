@@ -1,8 +1,9 @@
 """Judge: score each repo with a rubric and pick a tier.
 
 Rules decide what they can (exclusions, recency, how many numbers have a
-verified source); the model scores only what needs reading: real data,
-shipped end to end, DA/DS relevance, and whether it is a course exercise.
+verified source, and a floor of 2 for "shipped" when the repo links a live
+homepage); the model scores only what needs reading: real data, shipped end
+to end, DA/DS relevance, and whether it is a course exercise.
 The Judge never sees raw README text, only the Analyst's facts, which
 narrows the surface for prompt injection.
 """
@@ -34,12 +35,16 @@ class _Score(BaseModel):
 
 class JudgeOutput(BaseModel):
     real_data: _Score = Field(
-        description="2: real-world data the author collected or sourced; "
-        "1: public benchmark/Kaggle data; 0: toy or no data."
+        description="2: the author built the dataset: collected, scraped or joined "
+        "real-world sources (official and open-government records count when the "
+        "author gathered or combined them); 1: a single ready-made dataset or corpus "
+        "used as published (Kaggle, benchmark, research corpus, tutorial); "
+        "0: toy, synthetic or no data."
     )
     shipped: _Score = Field(
-        description="2: deployed or usable end to end (live app, package, "
-        "published report); 1: complete but local only; 0: unfinished."
+        description="2: usable end to end by others: live app or site, published "
+        "package, published dataset, open-source module adopted by another project, "
+        "or published report; 1: complete but runs only locally; 0: unfinished."
     )
     relevance: _Score = Field(
         description="2: core data analysis or data science work; "
@@ -115,10 +120,17 @@ def judge_repo(
         return decision
 
     numbers = min(MAX_RULE_SCORE, verified_metric_count(repo, facts, runtime))
+    shipped = CriterionScore(**output.shipped.model_dump(), by="model")
+    if rules.homepage_shipped_score(repo) > shipped.score:
+        shipped = CriterionScore(
+            score=rules.homepage_shipped_score(repo),
+            reason=f"live homepage {repo.homepage}",
+            by="rule",
+        )
     recency = rules.recency_score(repo.pushed_at, runtime.started_at)
     scores = {
         "real_data": CriterionScore(**output.real_data.model_dump(), by="model"),
-        "shipped": CriterionScore(**output.shipped.model_dump(), by="model"),
+        "shipped": shipped,
         "relevance": CriterionScore(**output.relevance.model_dump(), by="model"),
         "numbers_with_source": CriterionScore(
             score=numbers,

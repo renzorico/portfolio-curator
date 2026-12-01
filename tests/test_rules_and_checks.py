@@ -213,3 +213,18 @@ def test_run_log_hides_private_repo_names():
         errors=0,
     )
     assert "secret" not in log.model_dump_json()
+
+
+
+@pytest.mark.parametrize(
+    ("homepage", "score"),
+    [
+        ("https://renzorico.github.io/31-nits/", 2),
+        ("http://example.org", 2),
+        ("", 0),
+        (None, 0),
+        ("javascript:alert(1)", 0),
+    ],
+)
+def test_homepage_sets_shipped_floor(homepage, score):
+    assert rules.homepage_shipped_score(_repo(homepage=homepage)) == score

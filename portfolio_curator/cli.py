@@ -1,4 +1,4 @@
-"""Command line: `curator check | run | eval | labels`."""
+"""Command line: `curator check | run | eval | rejudge | labels`."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import shutil
 import socket
 import sys
 import urllib.request
+from pathlib import Path
 
 from pydantic import BaseModel
 
@@ -187,6 +188,26 @@ def cmd_eval(config: Config, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_rejudge(config: Config, args: argparse.Namespace) -> int:
+    """Re-score saved eval facts with the current Judge. Minutes, not an hour."""
+    _guard_ollama()
+    labels = evals.load_labels()
+    state_path = Path(args.state) if args.state else evals.latest_eval_state()
+    state = evals.load_eval_state(state_path)
+    runtime = _runtime(config, args, publish=False, explicit=None)
+    final, seconds = evals.timed(evals.rejudge, state, runtime)
+    scored = {r.name for r in final["repos"]}
+    results = evals.build_results(
+        {n: t for n, t in labels.items() if n in scored}, final, runtime, seconds
+    )
+    results["mode"] = "rejudge"
+    results["basedOn"] = str(state_path.relative_to(PROJECT_ROOT))
+    path = evals.write_results(results, suffix="-rejudge", latest=False)
+    print(json.dumps(results["tiers"], indent=2)[:3000])
+    print(f"wrote {path} (latest.json unchanged; run `curator eval` to refresh it)")
+    return 0
+
+
 def cmd_labels(config: Config, args: argparse.Namespace) -> int:
     """Write evals/labels.csv: the public, non-fork repos to label, with hints."""
     token = None if args.dev_gh_auth else _read(config.keychain.read_service, config)
@@ -262,6 +283,13 @@ def main(argv: list[str] | None = None) -> int:
     ev.add_argument("--no-tracing", action="store_true")
     ev.add_argument("--dev-gh-auth", action="store_true")
 
+    rj = sub.add_parser(
+        "rejudge",
+        help="re-run only the Judge on the last eval's saved facts (fast)",
+    )
+    rj.add_argument("--state", help="path to an eval-state.json (default: latest)")
+    rj.add_argument("--dev-gh-auth", action="store_true")
+
     lab = sub.add_parser("labels", help="write the labelling sheet evals/labels.csv")
     lab.add_argument("--limit", type=int, default=40)
     lab.add_argument("--force", action="store_true")
@@ -279,6 +307,7 @@ def main(argv: list[str] | None = None) -> int:
         "check": cmd_check,
         "run": cmd_run,
         "eval": cmd_eval,
+        "rejudge": cmd_rejudge,
         "labels": cmd_labels,
     }
     return commands[args.command](config, args)
