@@ -1,0 +1,420 @@
+{
+  "schemaVersion": 1,
+  "evaluatedAt": "2026-12-01T13:14:57+00:00",
+  "labelSet": {
+    "file": "evals/labels.csv",
+    "labelled": 40,
+    "scored": 40,
+    "missing": [],
+    "labelledBy": "Renzo, by hand"
+  },
+  "models": {
+    "analyst": "qwen3:14b",
+    "judge": "qwen3:14b",
+    "writer": "qwen2.5:14b-instruct",
+    "fact_checker": "qwen3:14b"
+  },
+  "tiers": {
+    "accuracy": 0.525,
+    "withinOneTier": 0.85,
+    "macroF1": 0.364,
+    "perTier": {
+      "featured": {
+        "precision": 0.75,
+        "recall": 0.429,
+        "f1": 0.546,
+        "support": 7,
+        "predicted": 4
+      },
+      "standard": {
+        "precision": 0.111,
+        "recall": 0.25,
+        "f1": 0.154,
+        "support": 4,
+        "predicted": 9
+      },
+      "archive": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "support": 3,
+        "predicted": 8
+      },
+      "skip": {
+        "precision": 0.895,
+        "recall": 0.654,
+        "f1": 0.756,
+        "support": 26,
+        "predicted": 19
+      }
+    },
+    "confusion": {
+      "labels": [
+        "featured",
+        "standard",
+        "archive",
+        "skip"
+      ],
+      "rowsAreExpected": true,
+      "matrix": [
+        [
+          3,
+          3,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          2
+        ],
+        [
+          0,
+          3,
+          0,
+          0
+        ],
+        [
+          1,
+          2,
+          6,
+          17
+        ]
+      ]
+    },
+    "publishDecision": {
+      "precision": 0.571,
+      "recall": 0.857
+    }
+  },
+  "claims": {
+    "analystItems": 323,
+    "analystRejected": 66,
+    "unsupportedClaimRate": 0.204,
+    "rejectedByReason": {
+      "quote not in README": 19,
+      "quote does not support claim": 27,
+      "number not in quote": 10,
+      "value not in quote": 10
+    },
+    "drafts": 21,
+    "draftFields": 147,
+    "draftFieldRejectionsAllPasses": 44,
+    "draftFieldRejectionsFinal": 8,
+    "draftsPassingFactCheck": 15
+  },
+  "timing": {
+    "totalSeconds": 3202.2,
+    "reposRun": 37,
+    "secondsPerRepo": 86.5,
+    "nodes": {
+      "analyst": {
+        "seconds": 1574.0,
+        "calls": 29,
+        "promptTokens": 65532,
+        "completionTokens": 25788
+      },
+      "judge": {
+        "seconds": 306.2,
+        "calls": 29,
+        "promptTokens": 26496,
+        "completionTokens": 4325
+      },
+      "writer": {
+        "seconds": 850.6,
+        "calls": 36,
+        "promptTokens": 55151,
+        "completionTokens": 12393
+      },
+      "fact_checker": {
+        "seconds": 314.2,
+        "calls": 29,
+        "promptTokens": 20524,
+        "completionTokens": 4306
+      }
+    }
+  },
+  "rows": [
+    {
+      "repo": "renzorico/31-nits",
+      "expected": "featured",
+      "predicted": "featured",
+      "total": 10,
+      "reason": "total 10/10"
+    },
+    {
+      "repo": "renzorico/ballgamec",
+      "expected": "skip",
+      "predicted": "skip",
+      "total": 0,
+      "reason": "no README to cite"
+    },
+    {
+      "repo": "renzorico/basic-ci",
+      "expected": "skip",
+      "predicted": "skip",
+      "total": 3,
+      "reason": "total 3/10"
+    },
+    {
+      "repo": "renzorico/bjj-universe",
+      "expected": "skip",
+      "predicted": "archive",
+      "total": 5,
+      "reason": "total 5/10"
+    },
+    {
+      "repo": "renzorico/chrome-linkedin-plugin",
+      "expected": "skip",
+      "predicted": "archive",
+      "total": 4,
+      "reason": "total 4/10"
+    },
+    {
+      "repo": "renzorico/colombia-matcher",
+      "expected": "featured",
+      "predicted": "featured",
+      "total": 8,
+      "reason": "total 8/10"
+    },
+    {
+      "repo": "renzorico/colombian-history-game",
+      "expected": "skip",
+      "predicted": "skip",
+      "total": 3,
+      "reason": "total 3/10"
+    },
+    {
+      "repo": "renzorico/data-preprocessing-workflow",
+      "expected": "skip",
+      "predicted": "skip",
+      "total": 0,
+      "reason": "excluded: name matches ^data- (course exercise or dotfiles)"
+    },
+    {
+      "repo": "renzorico/data-train-in-the-cloud",
+      "expected": "skip",
+      "predicted": "skip",
+      "total": 0,
+      "reason": "excluded: name matches ^data- (course exercise or dotfiles)"
+    },
+    {
+      "repo": "renzorico/del-dato-crudo-a-la-decision",
+      "expected": "skip",
+      "predicted": "standard",
+      "total": 8,
+      "reason": "total 8/10; featured needs shipped=2 and a sourced number"
+    },
+    {
+      "repo": "renzorico/dictionary-dash",
+      "expected": "skip",
+      "predicted": "skip",
+      "total": 2,
+      "reason": "total 2/10"
+    },
+    {
+      "repo": "renzorico/dotfiles_l",
+      "expected": "skip",
+      "predicted": "skip",
+      "total": 0,
+      "reason": "excluded: name matches ^dotfiles (course exercise or dotfiles)"
+    },
+    {
+      "repo": "renzorico/ds-radar",
+      "expected": "skip",
+      "predicted": "archive",
+      "total": 4,
+      "reason": "total 4/10"
+    },
+    {
+      "repo": "renzorico/euroguessr_project",
+      "expected": "skip",
+      "predicted": "skip",
+      "total": 2,
+      "reason": "total 2/10"
+    },
+    {
+      "repo": "renzorico/fer_lewagon",
+      "expected": "skip",
+      "predicted": "skip",
+      "total": 0,
+      "reason": "course exercise (model)"
+    },
+    {
+      "repo": "renzorico/gentrification-analysis",
+      "expected": "featured",
+      "predicted": "standard",
+      "total": 8,
+      "reason": "total 8/10; featured needs shipped=2 and a sourced number"
+    },
+    {
+      "repo": "renzorico/gmail-categorizer",
+      "expected": "standard",
+      "predicted": "archive",
+      "total": 5,
+      "reason": "total 5/10"
+    },
+    {
+      "repo": "renzorico/legalize-co",
+      "expected": "featured",
+      "predicted": "featured",
+      "total": 10,
+      "reason": "total 10/10"
+    },
+    {
+      "repo": "renzorico/linkedin",
+      "expected": "skip",
+      "predicted": "skip",
+      "total": 0,
+      "reason": "no README to cite"
+    },
+    {
+      "repo": "renzorico/livecode_streamlit_rr",
+      "expected": "skip",
+      "predicted": "skip",
+      "total": 0,
+      "reason": "no README to cite"
+    },
+    {
+      "repo": "renzorico/mercadona-analysis",
+      "expected": "skip",
+      "predicted": "archive",
+      "total": 4,
+      "reason": "total 4/10"
+    },
+    {
+      "repo": "renzorico/on-purpose",
+      "expected": "skip",
+      "predicted": "archive",
+      "total": 4,
+      "reason": "total 4/10"
+    },
+    {
+      "repo": "renzorico/portfolio",
+      "expected": "skip",
+      "predicted": "skip",
+      "total": 1,
+      "reason": "total 1/10"
+    },
+    {
+      "repo": "renzorico/portfolio-curator",
+      "expected": "featured",
+      "predicted": "standard",
+      "total": 8,
+      "reason": "total 8/10; featured needs shipped=2 and a sourced number"
+    },
+    {
+      "repo": "renzorico/portfolio-museum",
+      "expected": "skip",
+      "predicted": "skip",
+      "total": 0,
+      "reason": "no README to cite"
+    },
+    {
+      "repo": "renzorico/real_estate_auction",
+      "expected": "skip",
+      "predicted": "archive",
+      "total": 5,
+      "reason": "total 5/10"
+    },
+    {
+      "repo": "renzorico/recipe-discovery",
+      "expected": "skip",
+      "predicted": "standard",
+      "total": 6,
+      "reason": "total 6/10"
+    },
+    {
+      "repo": "renzorico/reforma-explica",
+      "expected": "archive",
+      "predicted": "standard",
+      "total": 7,
+      "reason": "total 7/10"
+    },
+    {
+      "repo": "renzorico/spanish-elections-2026",
+      "expected": "featured",
+      "predicted": "standard",
+      "total": 8,
+      "reason": "total 8/10; featured needs shipped=2 and a sourced number"
+    },
+    {
+      "repo": "renzorico/speeches-at-UN",
+      "expected": "standard",
+      "predicted": "skip",
+      "total": 0,
+      "reason": "no README to cite"
+    },
+    {
+      "repo": "renzorico/spotify-story",
+      "expected": "standard",
+      "predicted": "skip",
+      "total": 0,
+      "reason": "no README to cite"
+    },
+    {
+      "repo": "renzorico/taxi-fare-interface",
+      "expected": "skip",
+      "predicted": "skip",
+      "total": 2,
+      "reason": "total 2/10"
+    },
+    {
+      "repo": "renzorico/taxi-fare-interface-t",
+      "expected": "skip",
+      "predicted": "skip",
+      "total": 2,
+      "reason": "total 2/10"
+    },
+    {
+      "repo": "renzorico/test",
+      "expected": "skip",
+      "predicted": "skip",
+      "total": 0,
+      "reason": "no README to cite"
+    },
+    {
+      "repo": "renzorico/the-london-bible",
+      "expected": "standard",
+      "predicted": "standard",
+      "total": 6,
+      "reason": "total 6/10"
+    },
+    {
+      "repo": "renzorico/toystore",
+      "expected": "skip",
+      "predicted": "skip",
+      "total": 0,
+      "reason": "no README to cite"
+    },
+    {
+      "repo": "renzorico/trees-barcelona",
+      "expected": "archive",
+      "predicted": "standard",
+      "total": 9,
+      "reason": "total 9/10; featured needs shipped=2 and a sourced number"
+    },
+    {
+      "repo": "renzorico/un_speeches_nlp",
+      "expected": "skip",
+      "predicted": "featured",
+      "total": 8,
+      "reason": "total 8/10"
+    },
+    {
+      "repo": "renzorico/vim-practice",
+      "expected": "featured",
+      "predicted": "archive",
+      "total": 4,
+      "reason": "total 4/10"
+    },
+    {
+      "repo": "renzorico/wimbledon-predictor",
+      "expected": "archive",
+      "predicted": "standard",
+      "total": 6,
+      "reason": "total 6/10"
+    }
+  ]
+}

@@ -378,7 +378,13 @@ def publisher(state: dict, config: RunnableConfig) -> dict:
     checkout = _prepare_checkout(runtime, branch)
     entries, notes = _validate_entries(checkout, entries)
     written = {name: slug for name, slug in written.items() if slug in entries}
-    _write_files(checkout, entries, _finish_log(state, runtime, written, None), evals)
+    # The site validates content/runs/*.json during its own build, so the log it
+    # builds with needs a build object. This provisional one is replaced with the
+    # real result below, and nothing is committed if the build fails.
+    provisional = BuildEntry(ok=False, seconds=0.0)
+    _write_files(
+        checkout, entries, _finish_log(state, runtime, written, provisional), evals
+    )
     build = _build(checkout)
     runtime.telemetry.record_node_time(NODE, time.perf_counter() - started)
     run_log = _finish_log(state, runtime, written, build)
