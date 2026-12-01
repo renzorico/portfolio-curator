@@ -150,7 +150,7 @@ When Phoenix is running, every LangGraph node and model call is traced through O
 ./scripts/install_launchd.sh
 ```
 
-This installs a LaunchAgent that runs `scripts/run_weekly.sh` every Monday at 09:00 under `caffeinate -i`. The script runs `curator check`, then `curator eval` (skip it with `CURATOR_WEEKLY_EVAL=0`), then `curator run`. If the Mac was asleep at 09:00, launchd runs the job on wake. It needs you logged in, because the Keychain must be unlocked. Logs go to `logs/<date>.log`.
+This installs a LaunchAgent that runs `scripts/run_weekly.sh` every Monday at 09:00 under `caffeinate -i`. If Ollama isn't running, the script starts `ollama serve` bound to 127.0.0.1 and stops it when the job ends, including on failure; an Ollama you started yourself is reused and left running. Phoenix works the same way. The script then runs `curator check`, then `curator eval` (skip it with `CURATOR_WEEKLY_EVAL=0`), then `curator run`. If the Mac was asleep at 09:00, launchd runs the job on wake. It needs you logged in, because the Keychain must be unlocked. Logs go to `logs/<date>.log`.
 
 ```bash
 launchctl kickstart -k gui/$(id -u)/com.renzorico.portfolio-curator   # run now
