@@ -84,16 +84,17 @@ def _runtime(
     publish: bool,
     explicit: list[str] | None,
 ) -> Runtime:
+    opens_pr = publish and not getattr(args, "no_pr", False)
     if getattr(args, "dev_gh_auth", False):
-        if publish:
-            raise SystemExit("--dev-gh-auth is only allowed with --dry-run")
+        if opens_pr:
+            raise SystemExit("--dev-gh-auth is only allowed with --dry-run or --no-pr")
         read_token = None
         log.warning(
             "dev mode: reading GitHub with the gh CLI login, not the Keychain token"
         )
     else:
         read_token = _read(config.keychain.read_service, config)
-    write_token = _read(config.keychain.write_service, config) if publish else None
+    write_token = _read(config.keychain.write_service, config) if opens_pr else None
     telemetry = Telemetry()
     return Runtime(
         config=config,

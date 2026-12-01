@@ -107,7 +107,7 @@ security add-generic-password -s portfolio-curator-github-write -a renzorico -w
 ```
 
 Options: `--days N` widens the window, `--repos a,b` restricts it to named repos, `--no-pr` commits locally without pushing, and `--no-tracing`.
-`--dev-gh-auth` reads GitHub with your `gh` login instead of the Keychain token. It works only with `--dry-run`, for development.
+`--dev-gh-auth` reads GitHub with your `gh` login instead of the Keychain token. It works only with `--dry-run` or `--no-pr`, for development; nothing is pushed.
 
 ## Evals
 

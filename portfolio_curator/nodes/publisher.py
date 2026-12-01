@@ -8,6 +8,7 @@ git's credential helpers disabled so it is never stored.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import stat
@@ -33,6 +34,7 @@ DRY_RUN_DIR = PROJECT_ROOT / "runs"
 EVAL_RESULTS = PROJECT_ROOT / "evals" / "results" / "latest.json"
 BUILD_TIMEOUT_SECONDS = 900
 GIT_TIMEOUT_SECONDS = 300
+NODE_ENV = {"NEXT_TELEMETRY_DISABLED": "1", "CI": "1"}
 ASKPASS_SCRIPT = """#!/bin/sh
 case "$1" in
   Username*) echo "x-access-token" ;;
@@ -134,7 +136,19 @@ def _prepare_checkout(runtime: Runtime, branch: str) -> Path:
     )
     _run(["git", "reset", "--hard", f"origin/{config.base_branch}"], cwd=checkout)
     _run(["git", "clean", "-fdx", "-e", "node_modules"], cwd=checkout)
+    _install_dependencies(checkout)
     return checkout
+
+
+def _install_dependencies(checkout: Path) -> None:
+    """`npm ci` when node_modules is missing or package-lock.json changed since the last install."""
+    lock_hash = hashlib.sha256((checkout / "package-lock.json").read_bytes()).hexdigest()
+    marker = checkout / "node_modules" / ".curator-lock-sha256"
+    if marker.is_file() and marker.read_text() == lock_hash:
+        return
+    _run(["npm", "ci", "--no-audit", "--no-fund"], cwd=checkout,
+         timeout=BUILD_TIMEOUT_SECONDS, extra_env=NODE_ENV)
+    marker.write_text(lock_hash)
 
 
 def _validate_entries(
@@ -163,20 +177,12 @@ def _validate_entries(
 
 def _build(checkout: Path) -> BuildEntry:
     started = time.perf_counter()
-    env = {"NEXT_TELEMETRY_DISABLED": "1", "CI": "1"}
-    if not (checkout / "node_modules").is_dir():
-        _run(
-            ["npm", "ci", "--no-audit", "--no-fund"],
-            cwd=checkout,
-            timeout=BUILD_TIMEOUT_SECONDS,
-            extra_env=env,
-        )
     try:
         _run(
             ["npm", "run", "build"],
             cwd=checkout,
             timeout=BUILD_TIMEOUT_SECONDS,
-            extra_env=env,
+            extra_env=NODE_ENV,
         )
     except PublishError as error:
         log.error("build failed: %s", error)
