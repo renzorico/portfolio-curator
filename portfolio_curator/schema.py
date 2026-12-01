@@ -13,7 +13,14 @@ import re
 from typing import Literal, get_args
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 ProjectTier = Literal["featured", "standard", "archive"]
 ProjectCategory = Literal["ai-systems", "ml", "analysis", "data-engineering", "product"]
@@ -43,7 +50,18 @@ DRAWING_MOTIFS: tuple[str, ...] = get_args(DrawingMotif)
 
 SLUG_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 ISO_DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-SUMMARY_MAX_LENGTH = 160
+# Per-field length caps (UTF-16 units, as zod counts). Agreed with the site in
+# Dec 2026; the site's zod schema may lag behind, and stricter here is safe.
+FIELD_MAX_LENGTHS: dict[str, int] = {
+    "summary": 120,
+    "role": 90,
+    "problem": 140,
+    "data": 140,
+    "approach": 180,
+    "challenge": 140,
+    "result": 160,
+}
+SUMMARY_MAX_LENGTH = FIELD_MAX_LENGTHS["summary"]
 STACK_MAX_ITEMS = 8
 
 
@@ -136,9 +154,7 @@ class Project(BaseModel):
     updatedAt: str  # noqa: N815 - field name is the JSON contract
     source: EntrySource
 
-    _non_empty_fields = field_validator(
-        "title", "role", "problem", "data", "approach", "challenge", "result"
-    )(_non_empty)
+    _non_empty_fields = field_validator("title")(_non_empty)
 
     @field_validator("slug")
     @classmethod
@@ -147,12 +163,12 @@ class Project(BaseModel):
             raise ValueError("slug must be kebab-case")
         return value
 
-    @field_validator("summary")
+    @field_validator(*FIELD_MAX_LENGTHS)
     @classmethod
-    def _summary(cls, value: str) -> str:
-        length = js_length(value)
-        if not 1 <= length <= SUMMARY_MAX_LENGTH:
-            raise ValueError(f"summary must be 1-{SUMMARY_MAX_LENGTH} characters")
+    def _capped_text(cls, value: str, info: ValidationInfo) -> str:
+        cap = FIELD_MAX_LENGTHS[info.field_name]
+        if not 1 <= js_length(value) <= cap:
+            raise ValueError(f"{info.field_name} must be 1-{cap} characters")
         return value
 
     @field_validator("stack")

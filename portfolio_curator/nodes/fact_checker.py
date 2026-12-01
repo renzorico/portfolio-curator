@@ -30,6 +30,7 @@ from portfolio_curator.models import (
 )
 from portfolio_curator.nodes.common import log
 from portfolio_curator.runtime import Runtime, get_runtime
+from portfolio_curator.schema import FIELD_MAX_LENGTHS, js_length
 from portfolio_curator.untrusted import numbers_in, prepare_readme, quote_found
 
 NODE = "fact_checker"
@@ -130,6 +131,12 @@ def check_draft(
     feedback: list[str] = []
 
     for field, item in draft.fields.items():
+        cap = FIELD_MAX_LENGTHS.get(field)
+        length = js_length(" ".join(item.text.split()))  # as build_entry writes it
+        if cap is not None and length > cap:
+            rejections.append(_reject(repo, "writer", field, item.text, "too long"))
+            feedback.append(f"{field}: {length} characters; shorten to at most {cap}")
+            continue
         if field == "title":
             extra = numbers_in(item.text) - all_verified_numbers
             if extra:

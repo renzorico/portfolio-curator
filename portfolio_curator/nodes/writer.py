@@ -27,8 +27,8 @@ from portfolio_curator.models import (
 from portfolio_curator.nodes.common import log
 from portfolio_curator.runtime import Runtime, get_runtime
 from portfolio_curator.schema import (
+    FIELD_MAX_LENGTHS,
     STACK_MAX_ITEMS,
-    SUMMARY_MAX_LENGTH,
     DrawingMotif,
     DrawingPen,
     Project,
@@ -51,13 +51,21 @@ class _Field(BaseModel):
 class WriterOutput(BaseModel):
     title: str = Field(description="Human-readable project name, not the repo slug.")
     summary: _Field = Field(
-        description=f"One sentence, at most {SUMMARY_MAX_LENGTH} characters."
+        description=f"One sentence, at most {FIELD_MAX_LENGTHS['summary']} characters."
     )
-    problem: _Field
-    data: _Field
-    approach: _Field
-    challenge: _Field
-    result: _Field
+    problem: _Field = Field(
+        description=f"At most {FIELD_MAX_LENGTHS['problem']} characters."
+    )
+    data: _Field = Field(description=f"At most {FIELD_MAX_LENGTHS['data']} characters.")
+    approach: _Field = Field(
+        description=f"At most {FIELD_MAX_LENGTHS['approach']} characters."
+    )
+    challenge: _Field = Field(
+        description=f"At most {FIELD_MAX_LENGTHS['challenge']} characters."
+    )
+    result: _Field = Field(
+        description=f"At most {FIELD_MAX_LENGTHS['result']} characters."
+    )
     metric_ids: list[str] = Field(description="Up to 4 metric ids worth showing.")
     category: ProjectCategory
     stack: list[str]
@@ -70,13 +78,19 @@ class WriterOutput(BaseModel):
     )
 
 
+_CAPS = ", ".join(
+    f"{field} {cap}" for field, cap in FIELD_MAX_LENGTHS.items() if field != "role"
+)
+
 SYSTEM_PROMPT = f"""You write portfolio entries for a data scientist, for recruiters to read.
 Use ONLY the facts provided. Every field, including challenge, cites at least one fact id it
 relies on; for challenge, cite the approach or data fact that shows the hard part. Never add a
 number, date, name, tool or outcome that is not in a fact; if a field has little support, write
 less rather than guessing.
-Plain, specific English; no hype words (revolutionary, cutting-edge, seamless).
-summary: one sentence, max {SUMMARY_MAX_LENGTH} characters. Other fields: 1-2 sentences each.
+Voice: short, plain, specific English, in the author's first person where natural ("I scraped",
+"I built"). No marketing words (revolutionary, cutting-edge, seamless, powerful, leverage,
+robust). State a caveat or limitation in one plain line, without apologising.
+Hard length limits in characters: {_CAPS}. Count them; shorter is better.
 problem: why it exists. data: sources and size. approach: method. challenge: hardest part.
 result: what it produces or achieved. stack: max {STACK_MAX_ITEMS} lowercase items."""
 
@@ -130,9 +144,10 @@ def _status(repo: RepoSnapshot) -> str:
 
 
 def _role(repo: RepoSnapshot) -> str:
+    """Set in code from contributor counts, in the site's first-person voice."""
     if repo.contributors <= 1:
-        return "Sole builder"
-    return f"Contributor ({repo.contributors} contributors)"
+        return "I built it on my own."
+    return f"I built it with {repo.contributors - 1} other contributor(s)."
 
 
 def _order(repo: RepoSnapshot, tier: str, runtime: Runtime) -> int:
@@ -143,14 +158,6 @@ def _order(repo: RepoSnapshot, tier: str, runtime: Runtime) -> int:
         int(e["order"]) for e in runtime.existing_entries if e.get("tier") == tier
     ]
     return max(orders, default=-1) + 1
-
-
-def _trim_summary(text: str) -> str:
-    text = " ".join(text.split())
-    if len(text) <= SUMMARY_MAX_LENGTH:
-        return text
-    cut = text[: SUMMARY_MAX_LENGTH - 1].rsplit(" ", 1)[0].rstrip(",;:")
-    return cut + "."
 
 
 def build_entry(
@@ -173,7 +180,7 @@ def build_entry(
         "tier": decision.tier,
         "category": output.category,
         "order": _order(repo, decision.tier, runtime),
-        "summary": _trim_summary(output.summary.text),
+        "summary": " ".join(output.summary.text.split()),
         "role": _role(repo),
         **{
             name: " ".join(getattr(output, name).text.split())

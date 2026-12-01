@@ -41,7 +41,7 @@ VALID = {
     "category": "analysis",
     "order": 3,
     "summary": "A short summary.",
-    "role": "Sole builder",
+    "role": "I built it on my own.",
     "problem": "p",
     "data": "d",
     "approach": "a",
@@ -75,7 +75,8 @@ CASES: dict[str, dict] = {
     "valid_without_metrics": _with(metrics=_DROP),
     "valid_live_only": _with(links={"live": "https://example.com"}),
     "valid_scene": _with(drawing={"pen": "blue", "motif": "corpus", "scene": "trees"}),
-    "valid_summary_160": _with(summary="x" * 160),
+    "valid_summary_120": _with(summary="x" * 120),
+    "valid_approach_180": _with(approach="x" * 180),
     "valid_metric_extra_key_stripped": _with(
         metrics=[{"label": "a", "value": "1", "source": "s", "extra": 1}]
     ),
@@ -85,8 +86,14 @@ CASES: dict[str, dict] = {
     "bad_category": _with(category="web"),
     "bad_order_negative": _with(order=-1),
     "bad_order_float": _with(order=1.5),
-    "bad_summary_161": _with(summary="x" * 161),
-    "bad_summary_emoji_over": _with(summary="\U0001f600" * 81),
+    "bad_summary_121": _with(summary="x" * 121),
+    "bad_summary_emoji_over": _with(summary="\U0001f600" * 61),
+    "bad_role_91": _with(role="x" * 91),
+    "bad_problem_141": _with(problem="x" * 141),
+    "bad_data_141": _with(data="x" * 141),
+    "bad_approach_181": _with(approach="x" * 181),
+    "bad_challenge_141": _with(challenge="x" * 141),
+    "bad_result_161": _with(result="x" * 161),
     "bad_empty_problem": _with(problem=""),
     "bad_metric_no_source": _with(metrics=[{"label": "a", "value": "1"}]),
     "bad_metric_empty_source": _with(
@@ -135,12 +142,34 @@ def test_enums_match(zod_report):
         assert tuple(enums["motifs"]) == schema.DRAWING_MOTIFS
 
 
+# Cases that only fail under the per-field caps agreed in Dec 2026. The site's
+# zod schema may not enforce them yet; pydantic being stricter is safe.
+CAP_CASES = frozenset(
+    {
+        "bad_summary_121",
+        "bad_summary_emoji_over",
+        "bad_role_91",
+        "bad_problem_141",
+        "bad_data_141",
+        "bad_approach_181",
+        "bad_challenge_141",
+        "bad_result_161",
+    }
+)
+
+
+def _zod_has_caps(zod_report) -> bool:
+    return not zod_report.results[list(CASES).index("bad_role_91")].ok
+
+
 @pytest.mark.parametrize("name", list(CASES))
 def test_case_agrees(name, zod_report):
     index = list(CASES).index(name)
     zod_ok = zod_report.results[index].ok
     if not zod_report.supports_drawing and "drawing" in CASES[name]:
         pytest.skip("checkout's schema predates `drawing`")
+    if name in CAP_CASES and not _zod_has_caps(zod_report):
+        pytest.skip("checkout's schema predates the per-field length caps")
     assert _pydantic_ok(CASES[name]) == zod_ok, zod_report.results[index].issues
 
 

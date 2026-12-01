@@ -162,6 +162,21 @@ def test_draft_rejects_invented_numbers_and_rejected_citations():
     assert len(feedback) == 3
 
 
+
+def test_draft_rejects_fields_over_the_site_caps():
+    rejections, feedback = check_draft(
+        _repo(),
+        FACTS,
+        _draft(
+            summary=FieldDraft(text="A model " * 16, cites=["c1"]),  # 127 chars
+            approach=FieldDraft(text="x" * 180, cites=["c1"]),  # at the cap
+        ),
+        ["c1"],
+        ["m1"],
+    )
+    assert [(r.item, r.reason) for r in rejections] == [("summary", "too long")]
+    assert feedback == ["summary: 127 characters; shorten to at most 120"]
+
 def test_tier_metrics():
     pairs = [
         ("featured", "featured"),
