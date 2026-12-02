@@ -67,6 +67,17 @@ def is_test_count_metric(label: str, value: str) -> bool:
     )
 
 
+# Story headings shown to the Writer as examples of the style. Examples, not a menu:
+# a draft that reuses one is sent back (fact_checker).
+EXAMPLE_HEADINGS = ("The line at 31 nights", "What it can't show")
+
+
+def heading_key(text: str) -> str:
+    """Comparable form of a heading: case, punctuation, apostrophes and spacing ignored."""
+    text = text.lower().replace("’", "'").replace("cannot", "can't")
+    return " ".join(re.sub(r"[^a-z0-9' ]+", " ", text).replace("'", "").split())
+
+
 def featured_allowed(scores: dict) -> bool:
     """Featured is the costliest mistake: require full 'shipped' and one sourced number."""
     return scores["shipped"].score == 2 and scores["numbers_with_source"].score >= 1

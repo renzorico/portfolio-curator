@@ -20,6 +20,7 @@ import time
 from langchain_core.runnables import RunnableConfig
 from pydantic import BaseModel, ValidationError
 
+from portfolio_curator import rules
 from portfolio_curator.llm import LLMOutputError
 from portfolio_curator.models import (
     Draft,
@@ -108,7 +109,9 @@ def check_draft(
     draft: Draft,
     claim_ids: list[str],
     metric_ids: list[str],
+    taken_headings: frozenset[str] = frozenset(),
 ) -> tuple[list[Rejection], list[str]]:
+    """`taken_headings`: heading keys already used by other entries or drafts."""
     by_id = {c.id: c.quote for c in facts.claims} | {
         m.id: f"{m.quote} {m.value}" for m in facts.metrics
     }
@@ -133,6 +136,13 @@ def check_draft(
             feedback.append(
                 f"{field}: '{item.text}' is a generic label; name what this section "
                 "is about in this project"
+            )
+            continue
+        if field.endswith(".heading") and _is_reused_heading(item.text, taken_headings):
+            rejections.append(_reject(repo, "writer", field, item.text, "reused heading"))
+            feedback.append(
+                f"{field}: '{item.text}' is an example or another entry's heading; name "
+                "this project's own subject (its place, data, number or finding)"
             )
             continue
         if field == "title" or field.endswith(".heading"):  # no citations; numbers only
@@ -215,6 +225,18 @@ def _is_generic_heading(text: str) -> bool:
     return " ".join(text.lower().strip(" .:!").split()) in GENERIC_HEADINGS
 
 
+_EXAMPLE_KEYS = frozenset(rules.heading_key(h) for h in rules.EXAMPLE_HEADINGS)
+
+
+def _is_reused_heading(text: str, taken: frozenset[str]) -> bool:
+    key = rules.heading_key(text)
+    return key in _EXAMPLE_KEYS or key in taken
+
+
+def entry_heading_keys(entry: dict) -> set[str]:
+    return {rules.heading_key(item.get("heading", "")) for item in entry.get("story", [])}
+
+
 def check_entry_schema(
     repo: RepoSnapshot, draft: Draft, schema_version: int
 ) -> tuple[list[Rejection], list[str]]:
@@ -245,7 +267,15 @@ def fact_checker(state: dict, config: RunnableConfig) -> dict:
     errors = list(state.get("errors", []))
     checks: dict[str, FactCheck] = {}
 
-    for name, facts in state["facts"].items():
+    drafts: dict[str, Draft] = state.get("drafts", {})
+    # Headings must be distinct across the site: those on master (other than the entry
+    # this draft replaces) and those of drafts earlier in this run, in name order.
+    taken = set()
+    for entry in runtime.existing_entries:
+        if entry.get("slug") not in {d.entry.get("slug") for d in drafts.values()}:
+            taken |= entry_heading_keys(entry)
+
+    for name, facts in sorted(state["facts"].items()):
         repo = repos[name]
         if name in previous:  # facts were checked on the first pass; reuse
             claim_ids = previous[name].verified_claim_ids
@@ -259,8 +289,12 @@ def fact_checker(state: dict, config: RunnableConfig) -> dict:
                 claim_ids, metric_ids, fact_rejections = [], [], []
         draft = state.get("drafts", {}).get(name)
         draft_rejections, feedback = (
-            check_draft(repo, facts, draft, claim_ids, metric_ids) if draft else ([], [])
+            check_draft(repo, facts, draft, claim_ids, metric_ids, frozenset(taken))
+            if draft
+            else ([], [])
         )
+        if draft:
+            taken |= entry_heading_keys(draft.entry)
         if draft and not draft_rejections:  # field-level feedback first, then shape
             draft_rejections, feedback = check_entry_schema(
                 repo, draft, runtime.schema_version

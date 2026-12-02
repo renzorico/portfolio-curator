@@ -141,15 +141,20 @@ Hard length limits in characters: {_CAPS}. Count them; shorter is better.
 problem: why it exists. data: sources and size. approach: method. challenge: hardest part.
 result: what it produces or achieved. stack: max {STACK_MAX_ITEMS} lowercase items."""
 
+_EXAMPLES = " and ".join(f'"{h}"' for h in rules.EXAMPLE_HEADINGS)
+
 SYSTEM_PROMPT_V2 = f"""You write one-screen portfolio entries for a data scientist, for recruiters.
 {_RULES}
 summary: one sentence, at most {V2_FIELD_MAX_LENGTHS['summary']} characters.
 story: {STORY_MIN_ITEMS} or {STORY_MAX_ITEMS} sections that tell this project's own story, in the
 order that suits it: why it exists, the part that makes it interesting, what it found or cannot
-show. Each heading (at most {STORY_HEADING_MAX_LENGTH} characters) names what that section is
-about in THIS project, like "The line at 31 nights" or "What it can't show"; never a generic
-label such as Problem, Data, Approach, Challenge, Result or Overview. Each text is 1-2 short
-sentences, at most {STORY_TEXT_MAX_LENGTH} characters, and cites the fact ids it relies on.
+show. Each heading (at most {STORY_HEADING_MAX_LENGTH} characters) names this project's own
+subject: its place, data, number or finding. For style only, another project used
+{_EXAMPLES}; never reuse those, and never a generic label such as Problem, Data, Approach,
+Challenge, Result, Overview, Why it exists or How it works. Add a caveat section only when a fact
+states a real limitation, and name it in this project's terms (what data, place or period it
+cannot speak for). Each text is 1-2 short sentences, at most {STORY_TEXT_MAX_LENGTH} characters,
+and cites the fact ids it relies on.
 headline_id: the one verified metric that carries the project (an outcome a reader cares about),
 or null when no metric does. stack: max {STACK_MAX_ITEMS} lowercase items."""
 

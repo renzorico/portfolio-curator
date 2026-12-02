@@ -271,7 +271,7 @@ def _story_draft(**fields):
         "summary": FieldDraft(text="A model.", cites=["c1"]),
         "story.1.heading": FieldDraft(text="Where 74,848 matches lead", cites=[]),
         "story.1.text": FieldDraft(text="Trained on 74,848 matches.", cites=["c1"]),
-        "story.2.heading": FieldDraft(text="What it can't show", cites=[]),
+        "story.2.heading": FieldDraft(text="Clay courts skew it", cites=[]),
         "story.2.text": FieldDraft(text="A model.", cites=["c1"]),
     }
     base.update(fields)
@@ -362,3 +362,82 @@ def test_schema_failures_become_writer_feedback():
     rejections, feedback = check_entry_schema(_repo(), draft, 2)
     assert rejections and all(r.reason == "schema" for r in rejections)
     assert any(line.startswith("story:") for line in feedback)  # 1 section, needs 2
+
+
+def test_story_draft_rejects_example_and_taken_headings():
+    rejections, feedback = check_draft(
+        _repo(),
+        FACTS,
+        _story_draft(
+            **{
+                "story.1.heading": FieldDraft(text="What It Cannot Show", cites=[]),
+                "story.2.heading": FieldDraft(text="Clay courts skew it.", cites=[]),
+            }
+        ),
+        ["c1"],
+        ["m1"],
+        frozenset({rules.heading_key("Clay courts skew it")}),
+    )
+    assert {r.item: r.reason for r in rejections} == {
+        "story.1.heading": "reused heading",
+        "story.2.heading": "reused heading",
+    }
+    assert all("own subject" in line for line in feedback)
+
+
+def test_fact_checker_rejects_headings_taken_on_master_or_earlier_in_the_run():
+    from portfolio_curator.models import FactCheck
+    from portfolio_curator.nodes.fact_checker import fact_checker
+    from portfolio_curator.runtime import RUNTIME_KEY, Runtime
+
+    def story_entry(slug, first_heading):
+        return {
+            "slug": slug,
+            "story": [
+                {"heading": first_heading, "text": "One."},
+                {"heading": f"{slug} detail", "text": "Two."},
+            ],
+        }
+
+    def draft(name, slug, first_heading):
+        fields = _story_draft(
+            **{
+                "story.1.heading": FieldDraft(text=first_heading, cites=[]),
+                "story.2.heading": FieldDraft(text=f"{slug} detail", cites=[]),
+            }
+        ).fields
+        return Draft(
+            repo=name, revision=0, entry=story_entry(slug, first_heading),
+            fields=fields, metric_ids=["m1"],
+        )
+
+    names = ["renzorico/a", "renzorico/b", "renzorico/c"]
+    runtime = Runtime(
+        config=CONFIG, github=None, models=None, telemetry=Telemetry(),
+        started_at=datetime(2026, 12, 7, tzinfo=UTC), schema_version=2,
+        existing_entries=[story_entry("other", "Clay courts skew it")],
+    )
+    verified = FactCheck(
+        repo="x", verified_claim_ids=["c1"], verified_metric_ids=["m1"],
+        rejections=[], draft_ok=False, feedback=[],
+    )
+    state = {
+        "repos": [_repo(full_name=n, name=n.split("/")[1]) for n in names],
+        "facts": dict.fromkeys(names, FACTS),
+        "checks": {n: verified.model_copy(update={"repo": n}) for n in names},
+        "drafts": {
+            "renzorico/a": draft("renzorico/a", "a", "Clay courts skew it"),
+            "renzorico/b": draft("renzorico/b", "b", "Ranking points lie"),
+            "renzorico/c": draft("renzorico/c", "c", "Ranking points lie"),
+        },
+    }
+    checks = fact_checker(state, {"configurable": {RUNTIME_KEY: runtime}})["checks"]
+    reused = {
+        n: [r.item for r in c.rejections if r.reason == "reused heading"]
+        for n, c in checks.items()
+    }
+    assert reused == {
+        "renzorico/a": ["story.1.heading"],  # taken on master
+        "renzorico/b": [],  # first to use it in this run
+        "renzorico/c": ["story.1.heading"],  # taken by b
+    }
