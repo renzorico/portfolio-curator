@@ -118,9 +118,70 @@ CASES: dict[str, dict] = {
 }
 
 
-def _pydantic_ok(entry: dict) -> bool:
+V2_VALID = {
+    key: value
+    for key, value in VALID.items()
+    if key not in ("problem", "data", "approach", "challenge", "result", "drawing")
+} | {
+    "story": [
+        {"heading": "The line at 31 nights", "text": "Why the cap matters."},
+        {"heading": "What it can't show", "text": "One plain caveat."},
+    ],
+    "headline": {"label": "listings", "value": "12,000", "source": "README line 4"},
+    "drawing": {"pen": "teal"},
+}
+
+
+def _v2(**changes: object) -> dict:
+    entry = copy.deepcopy(V2_VALID)
+    for key, value in changes.items():
+        if value is _DROP:
+            entry.pop(key)
+        else:
+            entry[key] = value
+    return entry
+
+
+_STORY = V2_VALID["story"]
+
+CASES_V2: dict[str, dict] = {
+    "valid": V2_VALID,
+    "valid_without_headline": _v2(headline=_DROP),
+    "valid_without_drawing": _v2(drawing=_DROP),
+    "valid_three_sections": _v2(story=[*_STORY, {"heading": "h", "text": "t"}]),
+    "valid_heading_40_text_220": _v2(
+        story=[{"heading": "h" * 40, "text": "t" * 220}, _STORY[1]]
+    ),
+    "valid_headline_extra_key_stripped": _v2(
+        headline={"label": "a", "value": "1", "source": "s", "extra": 1}
+    ),
+    "bad_one_section": _v2(story=_STORY[:1]),
+    "bad_four_sections": _v2(story=[*_STORY, *_STORY]),
+    "bad_heading_41": _v2(story=[{"heading": "h" * 41, "text": "t"}, _STORY[1]]),
+    "bad_text_221": _v2(story=[{"heading": "h", "text": "t" * 221}, _STORY[1]]),
+    "bad_empty_heading": _v2(story=[{"heading": "", "text": "t"}, _STORY[1]]),
+    "bad_story_extra_key": _v2(
+        story=[{"heading": "h", "text": "t", "cites": ["c1"]}, _STORY[1]]
+    ),
+    "bad_headline_no_source": _v2(headline={"label": "a", "value": "1"}),
+    "bad_motif_present": _v2(drawing={"pen": "teal", "motif": "diff"}),
+    "bad_scene_present": _v2(drawing={"pen": "teal", "scene": "trees"}),
+    "bad_old_problem_field": _v2(problem="p"),
+    "bad_missing_story": _v2(story=_DROP),
+    "bad_summary_121": _v2(summary="x" * 121),
+    "bad_role_91": _v2(role="x" * 91),
+}
+
+ALL_CASES = [(1, name) for name in CASES] + [(2, name) for name in CASES_V2]
+
+
+def _cases(version: int) -> dict[str, dict]:
+    return CASES if version == 1 else CASES_V2
+
+
+def _pydantic_ok(entry: dict, version: int = 1) -> bool:
     try:
-        schema.Project.model_validate(entry)
+        schema.project_model(version).model_validate(entry)
     except ValidationError:
         return False
     return True
@@ -128,7 +189,9 @@ def _pydantic_ok(entry: dict) -> bool:
 
 @pytest.fixture(scope="module")
 def zod_report():
-    return validate_with_zod(CHECKOUT, list(CASES.values()))
+    """The checkout's schema version decides which case set it is compared with."""
+    version = validate_with_zod(CHECKOUT, []).schema_version
+    return validate_with_zod(CHECKOUT, list(_cases(version).values()))
 
 
 def test_enums_match(zod_report):
@@ -139,11 +202,12 @@ def test_enums_match(zod_report):
     assert tuple(enums["sources"]) == schema.ENTRY_SOURCES
     if zod_report.supports_drawing:
         assert tuple(enums["pens"]) == schema.DRAWING_PENS
+    if enums.get("motifs") is not None:
         assert tuple(enums["motifs"]) == schema.DRAWING_MOTIFS
 
 
-# Cases that only fail under the per-field caps agreed in Dec 2026. The site's
-# zod schema may not enforce them yet; pydantic being stricter is safe.
+# Version 1 cases that only fail under the per-field caps agreed in Dec 2026. An
+# older site schema may not enforce them; pydantic being stricter is safe.
 CAP_CASES = frozenset(
     {
         "bad_summary_121",
@@ -162,17 +226,22 @@ def _zod_has_caps(zod_report) -> bool:
     return not zod_report.results[list(CASES).index("bad_role_91")].ok
 
 
-@pytest.mark.parametrize("name", list(CASES))
-def test_case_agrees(name, zod_report):
-    index = list(CASES).index(name)
+@pytest.mark.parametrize(("version", "name"), ALL_CASES)
+def test_case_agrees(version, name, zod_report):
+    if zod_report.schema_version != version:
+        pytest.skip(f"checkout's site schema is version {zod_report.schema_version}")
+    cases = _cases(version)
+    index = list(cases).index(name)
     zod_ok = zod_report.results[index].ok
-    if not zod_report.supports_drawing and "drawing" in CASES[name]:
-        pytest.skip("checkout's schema predates `drawing`")
-    if name in CAP_CASES and not _zod_has_caps(zod_report):
-        pytest.skip("checkout's schema predates the per-field length caps")
-    assert _pydantic_ok(CASES[name]) == zod_ok, zod_report.results[index].issues
+    if version == 1:
+        if not zod_report.supports_drawing and "drawing" in cases[name]:
+            pytest.skip("checkout's schema predates `drawing`")
+        if name in CAP_CASES and not _zod_has_caps(zod_report):
+            pytest.skip("checkout's schema predates the per-field length caps")
+    assert _pydantic_ok(cases[name], version) == zod_ok, zod_report.results[index].issues
 
 
-def test_case_names_match_expectations():
-    for name, entry in CASES.items():
-        assert _pydantic_ok(entry) == name.startswith("valid"), name
+@pytest.mark.parametrize("version", [1, 2])
+def test_case_names_match_expectations(version):
+    for name, entry in _cases(version).items():
+        assert _pydantic_ok(entry, version) == name.startswith("valid"), name

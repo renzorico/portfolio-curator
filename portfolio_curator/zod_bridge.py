@@ -24,10 +24,16 @@ class ZodResult:
 class ZodReport:
     enums: dict
     results: list[ZodResult]
+    fields: list[str] = field(default_factory=list)
 
     @property
     def supports_drawing(self) -> bool:
         return self.enums.get("pens") is not None
+
+    @property
+    def schema_version(self) -> int:
+        """1: problem/data/approach/challenge/result fields. 2: `story` sections + `headline`."""
+        return 2 if "story" in self.fields else 1
 
 
 class ZodBridgeError(RuntimeError):
@@ -56,6 +62,7 @@ def validate_with_zod(checkout: Path, entries: list[dict]) -> ZodReport:
     payload = json.loads(completed.stdout)
     return ZodReport(
         enums=payload["enums"],
+        fields=payload.get("fields", []),
         results=[
             ZodResult(ok=r["ok"], issues=r.get("issues", []))
             for r in payload["results"]

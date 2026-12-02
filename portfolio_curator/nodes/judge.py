@@ -70,6 +70,8 @@ def verified_metric_count(
     ).lines
     count = 0
     for metric in facts.metrics:
+        if rules.is_test_count_metric(metric.label, metric.value):
+            continue
         found = quote_found(lines, metric.quote, metric.line)
         if found and numbers_in(metric.value) <= numbers_in(metric.quote):
             count += 1

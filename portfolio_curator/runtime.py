@@ -30,6 +30,7 @@ class Runtime:
     only_repos: list[str] | None = None  # weekly run restricted to these names
     write_token: Secret | None = None
     existing_entries: list[dict] = field(default_factory=list)
+    schema_version: int = 1  # the site's entry shape on the base branch (site.py)
 
     @property
     def run_date(self) -> str:

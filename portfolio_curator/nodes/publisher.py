@@ -8,7 +8,6 @@ git's credential helpers disabled so it is never stored.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import shutil
 import stat
@@ -20,6 +19,7 @@ from pathlib import Path
 
 from langchain_core.runnables import RunnableConfig
 
+from portfolio_curator import site
 from portfolio_curator.config import PROJECT_ROOT
 from portfolio_curator.keychain import Secret
 from portfolio_curator.models import Decision, Draft, FactCheck, RepoSnapshot
@@ -27,14 +27,13 @@ from portfolio_curator.nodes.common import log, repo_label
 from portfolio_curator.runlog import BuildEntry, RunLog, build_run_log
 from portfolio_curator.runtime import Runtime, get_runtime, utc_now
 from portfolio_curator.safe_env import scrubbed_env
+from portfolio_curator.site import BUILD_TIMEOUT_SECONDS, NODE_ENV
+from portfolio_curator.site import run as _run
 from portfolio_curator.zod_bridge import validate_with_zod
 
 NODE = "publisher"
 DRY_RUN_DIR = PROJECT_ROOT / "runs"
 EVAL_RESULTS = PROJECT_ROOT / "evals" / "results" / "latest.json"
-BUILD_TIMEOUT_SECONDS = 900
-GIT_TIMEOUT_SECONDS = 300
-NODE_ENV = {"NEXT_TELEMETRY_DISABLED": "1", "CI": "1"}
 ASKPASS_SCRIPT = """#!/bin/sh
 case "$1" in
   Username*) echo "x-access-token" ;;
@@ -92,63 +91,10 @@ def _all_rejections(state: dict) -> list:
     return result
 
 
-def _run(
-    args: list[str],
-    cwd: Path,
-    *,
-    timeout: int = GIT_TIMEOUT_SECONDS,
-    extra_env: dict[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    completed = subprocess.run(
-        args,
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        env=scrubbed_env(extra_env),
-        check=False,
-    )
-    if completed.returncode != 0:
-        # Output of git/npm never contains the token (it is only in the env), but keep it short.
-        raise PublishError(
-            f"{' '.join(args[:3])} failed: {completed.stderr.strip()[-800:]}"
-        )
-    return completed
-
-
 def _prepare_checkout(runtime: Runtime, branch: str) -> Path:
-    config = runtime.config
-    checkout = config.workdir_path
-    if not (checkout / ".git").is_dir():
-        checkout.parent.mkdir(parents=True, exist_ok=True)
-        _run(
-            [
-                "git",
-                "clone",
-                f"https://github.com/{config.portfolio_repo}.git",
-                str(checkout),
-            ],
-            cwd=checkout.parent,
-        )
-    _run(["git", "fetch", "--prune", "origin"], cwd=checkout)
-    _run(
-        ["git", "checkout", "-B", branch, f"origin/{config.base_branch}"], cwd=checkout
-    )
-    _run(["git", "reset", "--hard", f"origin/{config.base_branch}"], cwd=checkout)
-    _run(["git", "clean", "-fdx", "-e", "node_modules"], cwd=checkout)
-    _install_dependencies(checkout)
+    checkout = site.sync_checkout(runtime.config)
+    _run(["git", "checkout", "-B", branch], cwd=checkout)
     return checkout
-
-
-def _install_dependencies(checkout: Path) -> None:
-    """`npm ci` when node_modules is missing or package-lock.json changed since the last install."""
-    lock_hash = hashlib.sha256((checkout / "package-lock.json").read_bytes()).hexdigest()
-    marker = checkout / "node_modules" / ".curator-lock-sha256"
-    if marker.is_file() and marker.read_text() == lock_hash:
-        return
-    _run(["npm", "ci", "--no-audit", "--no-fund"], cwd=checkout,
-         timeout=BUILD_TIMEOUT_SECONDS, extra_env=NODE_ENV)
-    marker.write_text(lock_hash)
 
 
 def _validate_entries(
@@ -184,7 +130,7 @@ def _build(checkout: Path) -> BuildEntry:
             timeout=BUILD_TIMEOUT_SECONDS,
             extra_env=NODE_ENV,
         )
-    except PublishError as error:
+    except (PublishError, site.CheckoutError) as error:
         log.error("build failed: %s", error)
         return BuildEntry(ok=False, seconds=round(time.perf_counter() - started, 1))
     return BuildEntry(ok=True, seconds=round(time.perf_counter() - started, 1))
@@ -335,6 +281,7 @@ def _finish_log(
         window_start=runtime.window_start,
         build=build,
         errors=len(state.get("errors", [])),
+        site_schema_version=runtime.schema_version,
     )
 
 

@@ -1,7 +1,7 @@
 // Validates project entries with terminal-portfolio's own zod schema.
 //
 // Usage: node validate.mjs <path/to/lib/project-schema.ts> < {"entries": [...]}
-// Prints {"enums": {...}, "results": [{"ok": true} | {"ok": false, "issues": [...]}]}.
+// Prints {"enums": {...}, "fields": [...], "results": [{"ok": true} | {"ok": false, "issues": [...]}]}.
 // Node >= 23.6 strips TypeScript types natively, so the schema file is imported as is,
 // and `zod` resolves from that checkout's node_modules.
 import { readFileSync } from "node:fs";
@@ -37,4 +37,7 @@ const enums = {
   motifs: schema.DRAWING_MOTIFS ?? null,
 };
 
-process.stdout.write(JSON.stringify({ enums, results }));
+// Top-level keys tell the curator which entry shape the site expects.
+const fields = Object.keys(schema.ProjectSchema.shape ?? {});
+
+process.stdout.write(JSON.stringify({ enums, fields, results }));

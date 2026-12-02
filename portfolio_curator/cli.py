@@ -14,7 +14,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from portfolio_curator import evals, rules
+from portfolio_curator import evals, rules, site
 from portfolio_curator.config import PROJECT_ROOT, Config, load_config
 from portfolio_curator.github import GitHubClient
 from portfolio_curator.graph import build_graph
@@ -121,6 +121,12 @@ def _guard_ollama() -> None:
         )
 
 
+def _read_site_schema(runtime: Runtime) -> None:
+    """Sync the site checkout to the base branch and write entries in its schema's shape."""
+    checkout = site.sync_checkout(runtime.config)
+    runtime.schema_version = site.detect_schema_version(checkout)
+
+
 def save_local_state(final: dict, runtime: Runtime, kind: str) -> None:
     """Full final state (facts, quotes, drafts) for debugging. runs/ is gitignored: local only."""
     folder = PROJECT_ROOT / "runs" / runtime.run_date
@@ -154,6 +160,7 @@ def cmd_run(config: Config, args: argparse.Namespace) -> int:
         setup_tracing(config.tracing)
     runtime = _runtime(config, args, publish=not args.dry_run, explicit=None)
     runtime.only_repos = args.repos.split(",") if args.repos else None
+    _read_site_schema(runtime)
     final = _invoke(runtime)
     save_local_state(final, runtime, "run")
     print(json.dumps(final.get("publish", {}), indent=2))
@@ -173,6 +180,7 @@ def cmd_eval(config: Config, args: argparse.Namespace) -> int:
         )
     names = sorted(labels)[: args.limit] if args.limit else sorted(labels)
     runtime = _runtime(config, args, publish=False, explicit=names)
+    _read_site_schema(runtime)
     final, seconds = evals.timed(_invoke, runtime)
     save_local_state(final, runtime, "eval")
     results = evals.build_results(

@@ -51,6 +51,22 @@ def homepage_shipped_score(repo: RepoSnapshot) -> int:
     return 2 if homepage.startswith(("https://", "http://")) else 0
 
 
+# Counts of tests, golden cases or validation checks say nothing to a reader (Renzo's call,
+# Dec 2026). Outcome numbers only. "A/B test" and "t-test" are analysis, so not matched.
+_TEST_COUNT_PATTERN = re.compile(
+    r"\b(unit|integration|e2e|end-to-end) tests?\b|\btests? (pass|passing|passed)\b"
+    r"|\bpassing tests\b|\btest (cases?|suites?)\b|\bgolden\b|\bvalidation checks?\b"
+    r"|\bchecks? pass|\bassertions?\b|\bpytest\b|^\s*tests?\s*$",
+    re.IGNORECASE,
+)
+
+
+def is_test_count_metric(label: str, value: str) -> bool:
+    return bool(
+        _TEST_COUNT_PATTERN.search(label) or _TEST_COUNT_PATTERN.search(value)
+    )
+
+
 def featured_allowed(scores: dict) -> bool:
     """Featured is the costliest mistake: require full 'shipped' and one sourced number."""
     return scores["shipped"].score == 2 and scores["numbers_with_source"].score >= 1

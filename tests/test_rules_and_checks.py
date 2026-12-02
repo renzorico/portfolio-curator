@@ -175,7 +175,10 @@ def test_draft_rejects_fields_over_the_site_caps():
         ["m1"],
     )
     assert [(r.item, r.reason) for r in rejections] == [("summary", "too long")]
-    assert feedback == ["summary: 127 characters; shorten to at most 120"]
+    assert feedback == [
+        "summary: 127 characters, cap 120; cut at least 17 characters "
+        "(drop a clause, not just a word)"
+    ]
 
 def test_tier_metrics():
     pairs = [
@@ -243,3 +246,119 @@ def test_run_log_hides_private_repo_names():
 )
 def test_homepage_sets_shipped_floor(homepage, score):
     assert rules.homepage_shipped_score(_repo(homepage=homepage)) == score
+
+
+@pytest.mark.parametrize(
+    ("label", "value", "dropped"),
+    [
+        ("unit tests", "42", True),
+        ("tests passing", "120", True),
+        ("golden cases", "30", True),
+        ("validation checks", "15", True),
+        ("Tests", "88", True),
+        ("A/B test uplift", "+4%", False),
+        ("t-test p-value", "0.03", False),
+        ("listings analysed", "12,000", False),
+    ],
+)
+def test_test_count_metrics_are_dropped(label, value, dropped):
+    assert rules.is_test_count_metric(label, value) is dropped
+
+
+def _story_draft(**fields):
+    base = {
+        "title": FieldDraft(text="X", cites=[]),
+        "summary": FieldDraft(text="A model.", cites=["c1"]),
+        "story.1.heading": FieldDraft(text="Where 74,848 matches lead", cites=[]),
+        "story.1.text": FieldDraft(text="Trained on 74,848 matches.", cites=["c1"]),
+        "story.2.heading": FieldDraft(text="What it can't show", cites=[]),
+        "story.2.text": FieldDraft(text="A model.", cites=["c1"]),
+    }
+    base.update(fields)
+    return Draft(
+        repo="renzorico/x", revision=0, entry={}, fields=base, metric_ids=["m1"]
+    )
+
+
+def test_story_draft_passes_with_specific_headings_and_cited_numbers():
+    rejections, _ = check_draft(_repo(), FACTS, _story_draft(), ["c1"], ["m1"])
+    assert rejections == []
+
+
+def test_story_draft_rejects_generic_headings_long_text_and_invented_numbers():
+    rejections, feedback = check_draft(
+        _repo(),
+        FACTS,
+        _story_draft(
+            **{
+                "story.1.heading": FieldDraft(text="Results:", cites=[]),
+                "story.2.heading": FieldDraft(text="The 99 lines that matter", cites=[]),
+                "story.2.text": FieldDraft(text="x" * 221, cites=["c1"]),
+            }
+        ),
+        ["c1"],
+        ["m1"],
+    )
+    reasons = {r.item: r.reason for r in rejections}
+    assert reasons == {
+        "story.1.heading": "generic heading",
+        "story.2.heading": "unsupported number",
+        "story.2.text": "too long",
+    }
+    assert len(feedback) == 3
+
+
+def test_v2_entry_has_story_headline_and_pen_only():
+    from portfolio_curator.nodes.writer import WriterOutputV2, build_entry
+    from portfolio_curator.runtime import Runtime
+
+    runtime = Runtime(
+        config=CONFIG,
+        github=None,
+        models=None,
+        telemetry=Telemetry(),
+        started_at=datetime(2026, 12, 7, tzinfo=UTC),
+        schema_version=2,
+    )
+    output = WriterOutputV2.model_validate(
+        {
+            "title": "X",
+            "summary": {"text": "A model.", "cites": ["c1"]},
+            "story": [
+                {"heading": "Where it starts", "text": "One.", "cites": ["c1"]},
+                {"heading": "What it can't show", "text": "Two.", "cites": ["c1"]},
+            ],
+            "headline_id": "m1",
+            "metric_ids": ["m1"],
+            "category": "ml",
+            "stack": ["Python"],
+            "pen": "teal",
+        }
+    )
+    decision = Decision(
+        repo="renzorico/x", tier="standard", action="create", total=6, scores={}, reason=""
+    )
+    entry = build_entry(
+        _repo(readme="74,848 ATP matches\n"), decision, output, FACTS.metrics, runtime
+    )
+    assert [s["heading"] for s in entry["story"]] == ["Where it starts", "What it can't show"]
+    assert entry["headline"]["value"] == "74,848"
+    assert entry["headline"]["source"].endswith("#L1")
+    assert entry["metrics"] == []  # the headline is not repeated in metrics
+    assert entry["drawing"] == {"pen": "teal"}
+    assert "problem" not in entry
+
+
+def test_schema_failures_become_writer_feedback():
+    from portfolio_curator.nodes.fact_checker import check_entry_schema
+
+    draft = Draft(
+        repo="renzorico/x",
+        revision=0,
+        entry={"slug": "x", "story": [{"heading": "h", "text": "t"}]},
+        fields={},
+        metric_ids=[],
+    )
+    rejections, feedback = check_entry_schema(_repo(), draft, 2)
+    assert rejections and all(r.reason == "schema" for r in rejections)
+    assert any(line.startswith("story:") for line in feedback)  # 1 section, needs 2

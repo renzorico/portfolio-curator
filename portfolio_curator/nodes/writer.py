@@ -1,6 +1,10 @@
 """Writer: turn verified facts into a terminal-portfolio entry.
 
-The model writes prose and picks enums (category, pen, motif). Everything
+The entry shape follows the site's schema version on the base branch
+(`runtime.schema_version`, read at the start of each run): version 1 has five
+fixed prose fields and a pen + motif drawing; version 2 has 2-3 `story`
+sections with project-specific headings, an optional `headline` metric and a
+pen only. The model writes prose and picks enums. Everything
 else is set in code from GitHub metadata or rules: slug, links, status,
 role, order, dates, metric sources. Every prose field must cite claim ids,
 which the Fact-checker verifies.
@@ -29,9 +33,13 @@ from portfolio_curator.runtime import Runtime, get_runtime
 from portfolio_curator.schema import (
     FIELD_MAX_LENGTHS,
     STACK_MAX_ITEMS,
+    STORY_HEADING_MAX_LENGTH,
+    STORY_MAX_ITEMS,
+    STORY_MIN_ITEMS,
+    STORY_TEXT_MAX_LENGTH,
+    V2_FIELD_MAX_LENGTHS,
     DrawingMotif,
     DrawingPen,
-    Project,
     ProjectCategory,
 )
 from portfolio_curator.untrusted import prepare_readme, quote_found
@@ -48,11 +56,16 @@ class _Field(BaseModel):
     )
 
 
-class WriterOutput(BaseModel):
+class _WriterBase(BaseModel):
     title: str = Field(description="Human-readable project name, not the repo slug.")
     summary: _Field = Field(
         description=f"One sentence, at most {FIELD_MAX_LENGTHS['summary']} characters."
     )
+
+
+class WriterOutput(_WriterBase):
+    """Schema version 1."""
+
     problem: _Field = Field(
         description=f"At most {FIELD_MAX_LENGTHS['problem']} characters."
     )
@@ -78,33 +91,88 @@ class WriterOutput(BaseModel):
     )
 
 
+class _Section(BaseModel):
+    heading: str = Field(
+        description=f"At most {STORY_HEADING_MAX_LENGTH} characters, specific to this "
+        "project, e.g. 'The line at 31 nights' or 'What it can't show'."
+    )
+    text: str = Field(description=f"At most {STORY_TEXT_MAX_LENGTH} characters.")
+    cites: list[str] = Field(
+        description="Ids of the claims/metrics this section relies on."
+    )
+
+
+class WriterOutputV2(_WriterBase):
+    """Schema version 2."""
+
+    story: list[_Section] = Field(
+        min_length=STORY_MIN_ITEMS,
+        max_length=STORY_MAX_ITEMS,
+        description=f"{STORY_MIN_ITEMS} or {STORY_MAX_ITEMS} sections.",
+    )
+    headline_id: str | None = Field(
+        description="Id of the one metric that carries the project, or null."
+    )
+    metric_ids: list[str] = Field(
+        description="Up to 4 other metric ids worth showing; not the headline."
+    )
+    category: ProjectCategory
+    stack: list[str]
+    pen: DrawingPen
+
+
+_RULES = """Use ONLY the facts provided. Never add a number, date, name, tool or outcome that is not
+in a fact; if a part has little support, write less rather than guessing.
+Voice: short, plain, specific English, in the author's first person where natural ("I scraped",
+"I built"). No marketing words (revolutionary, cutting-edge, seamless, powerful, leverage,
+robust). State a caveat or limitation in one plain line, without apologising.
+Never pick a metric that counts tests, golden cases or validation checks; prefer outcomes.
+Length limits are hard and you cannot count exactly: aim for about 80% of each limit."""
+
 _CAPS = ", ".join(
     f"{field} {cap}" for field, cap in FIELD_MAX_LENGTHS.items() if field != "role"
 )
 
 SYSTEM_PROMPT = f"""You write portfolio entries for a data scientist, for recruiters to read.
-Use ONLY the facts provided. Every field, including challenge, cites at least one fact id it
-relies on; for challenge, cite the approach or data fact that shows the hard part. Never add a
-number, date, name, tool or outcome that is not in a fact; if a field has little support, write
-less rather than guessing.
-Voice: short, plain, specific English, in the author's first person where natural ("I scraped",
-"I built"). No marketing words (revolutionary, cutting-edge, seamless, powerful, leverage,
-robust). State a caveat or limitation in one plain line, without apologising.
+{_RULES}
+Every field, including challenge, cites at least one fact id it relies on; for challenge, cite
+the approach or data fact that shows the hard part.
 Hard length limits in characters: {_CAPS}. Count them; shorter is better.
 problem: why it exists. data: sources and size. approach: method. challenge: hardest part.
 result: what it produces or achieved. stack: max {STACK_MAX_ITEMS} lowercase items."""
 
+SYSTEM_PROMPT_V2 = f"""You write one-screen portfolio entries for a data scientist, for recruiters.
+{_RULES}
+summary: one sentence, at most {V2_FIELD_MAX_LENGTHS['summary']} characters.
+story: {STORY_MIN_ITEMS} or {STORY_MAX_ITEMS} sections that tell this project's own story, in the
+order that suits it: why it exists, the part that makes it interesting, what it found or cannot
+show. Each heading (at most {STORY_HEADING_MAX_LENGTH} characters) names what that section is
+about in THIS project, like "The line at 31 nights" or "What it can't show"; never a generic
+label such as Problem, Data, Approach, Challenge, Result or Overview. Each text is 1-2 short
+sentences, at most {STORY_TEXT_MAX_LENGTH} characters, and cites the fact ids it relies on.
+headline_id: the one verified metric that carries the project (an outcome a reader cares about),
+or null when no metric does. stack: max {STACK_MAX_ITEMS} lowercase items."""
+
 
 def _verified_facts(facts: RepoFacts, check: FactCheck | None) -> tuple[list, list]:
     if check is None:
-        return facts.claims, facts.metrics
+        return facts.claims, _showable(facts.metrics)
     claims = [c for c in facts.claims if c.id in check.verified_claim_ids]
     metrics = [m for m in facts.metrics if m.id in check.verified_metric_ids]
-    return claims, metrics
+    return claims, _showable(metrics)
+
+
+def _showable(metrics: list) -> list:
+    return [m for m in metrics if not rules.is_test_count_metric(m.label, m.value)]
 
 
 def _user_prompt(
-    repo: RepoSnapshot, facts: RepoFacts, claims, metrics, feedback: list[str]
+    repo: RepoSnapshot,
+    facts: RepoFacts,
+    claims,
+    metrics,
+    feedback: list[str],
+    previous: Draft | None = None,
 ) -> str:
     payload = {
         "repo": repo.name,
@@ -120,9 +188,18 @@ def _user_prompt(
     }
     text = f"Facts: {json.dumps(payload, ensure_ascii=False)}"
     if feedback:
-        text += (
-            "\n\nA fact-checker rejected your previous draft. Fix these problems:\n- "
-        )
+        if previous is not None:
+            # Revise, don't rewrite: a fresh draft tends to break rules the first one kept.
+            shown = {
+                field: {"text": item.text, "cites": item.cites}
+                for field, item in previous.fields.items()
+            }
+            text += (
+                "\n\nYour previous draft, field by field. Keep every part the problems "
+                "below do not name exactly as it is:\n"
+                f"{json.dumps(shown, ensure_ascii=False)}"
+            )
+        text += "\n\nA fact-checker rejected that draft. Fix these problems:\n- "
         text += "\n- ".join(feedback)
     return text
 
@@ -160,43 +237,63 @@ def _order(repo: RepoSnapshot, tier: str, runtime: Runtime) -> int:
     return max(orders, default=-1) + 1
 
 
+def _metric_json(repo: RepoSnapshot, lines: list[str], metric) -> dict:
+    return {
+        "label": metric.label,
+        "value": metric.value,
+        "source": _metric_source(
+            repo, quote_found(lines, metric.quote, metric.line) or metric.line
+        ),
+    }
+
+
+def _clean(text: str) -> str:
+    return " ".join(text.split())
+
+
 def build_entry(
     repo: RepoSnapshot,
     decision: Decision,
-    output: WriterOutput,
+    output: WriterOutput | WriterOutputV2,
     metrics,
     runtime: Runtime,
 ) -> dict:
     lines = prepare_readme(
         repo.readme or "", runtime.config.limits.readme_max_chars
     ).lines
-    chosen = [m for m in metrics if m.id in output.metric_ids][:MAX_METRICS_SHOWN]
+    by_id = {m.id: m for m in metrics}
+    headline = by_id.get(getattr(output, "headline_id", None) or "")
+    chosen = [
+        by_id[i]
+        for i in output.metric_ids
+        if i in by_id and by_id[i] is not headline
+    ][:MAX_METRICS_SHOWN]
     links = {"repo": repo.url}
     if repo.homepage and repo.homepage.startswith("https://"):
         links = {"live": repo.homepage, "repo": repo.url}
     entry = {
         "slug": (repo.existing_entry or {}).get("slug") or rules.slug_for(repo.name),
-        "title": " ".join(output.title.split()) or repo.name,
+        "title": _clean(output.title) or repo.name,
         "tier": decision.tier,
         "category": output.category,
         "order": _order(repo, decision.tier, runtime),
-        "summary": " ".join(output.summary.text.split()),
+        "summary": _clean(output.summary.text),
         "role": _role(repo),
-        **{
-            name: " ".join(getattr(output, name).text.split())
-            for name in PROSE_FIELDS[1:]
-        },
-        "metrics": [
-            {
-                "label": m.label,
-                "value": m.value,
-                "source": _metric_source(
-                    repo, quote_found(lines, m.quote, m.line) or m.line
-                ),
-            }
-            for m in chosen
-        ],
-        "drawing": {"pen": output.pen, "motif": output.motif},
+    }
+    if isinstance(output, WriterOutputV2):
+        entry["story"] = [
+            {"heading": _clean(item.heading), "text": _clean(item.text)}
+            for item in output.story
+        ]
+        if headline is not None:
+            entry["headline"] = _metric_json(repo, lines, headline)
+        drawing = {"pen": output.pen}
+    else:
+        entry |= {name: _clean(getattr(output, name).text) for name in PROSE_FIELDS[1:]}
+        drawing = {"pen": output.pen, "motif": output.motif}
+    entry |= {
+        "metrics": [_metric_json(repo, lines, m) for m in chosen],
+        "drawing": drawing,
         "stack": [s.strip().lower() for s in output.stack if s.strip()][
             :STACK_MAX_ITEMS
         ]
@@ -206,7 +303,27 @@ def build_entry(
         "updatedAt": runtime.run_date,
         "source": "agent",
     }
-    return Project.model_validate(entry).to_json_dict()
+    # Not validated here: the Fact-checker validates it against the site schema and
+    # turns any failure (a text over its cap, say) into feedback for one revision.
+    return entry
+
+
+def _draft_fields(entry: dict, output: WriterOutput | WriterOutputV2) -> dict:
+    """Each text the fact-checker must verify, keyed by where it sits in the entry."""
+    fields = {
+        "title": FieldDraft(text=entry["title"], cites=[]),
+        "summary": FieldDraft(text=entry["summary"], cites=output.summary.cites),
+    }
+    if isinstance(output, WriterOutputV2):
+        for number, (item, raw) in enumerate(
+            zip(entry["story"], output.story, strict=True), start=1
+        ):
+            fields[f"story.{number}.heading"] = FieldDraft(text=item["heading"], cites=[])
+            fields[f"story.{number}.text"] = FieldDraft(text=item["text"], cites=raw.cites)
+    else:
+        for name in PROSE_FIELDS[1:]:
+            fields[name] = FieldDraft(text=entry[name], cites=getattr(output, name).cites)
+    return fields
 
 
 def write_repo(
@@ -216,29 +333,30 @@ def write_repo(
     check: FactCheck | None,
     revision: int,
     runtime: Runtime,
+    previous: Draft | None = None,
 ) -> Draft:
     claims, metrics = _verified_facts(facts, check)
+    version_two = runtime.schema_version == 2
     output = runtime.models.structured(
         node=NODE,
         model=runtime.config.models.writer,
-        system=SYSTEM_PROMPT,
+        system=SYSTEM_PROMPT_V2 if version_two else SYSTEM_PROMPT,
         user=_user_prompt(
-            repo, facts, claims, metrics, check.feedback if check else []
+            repo, facts, claims, metrics, check.feedback if check else [], previous
         ),
-        schema=WriterOutput,
+        schema=WriterOutputV2 if version_two else WriterOutput,
     )
     entry = build_entry(repo, decision, output, metrics, runtime)
-    fields = {
-        name: FieldDraft(text=entry[name], cites=getattr(output, name).cites)
-        for name in PROSE_FIELDS
-    }
-    fields["title"] = FieldDraft(text=entry["title"], cites=[])
+    # Metric ids the draft shows, headline included; ids the model made up are ignored,
+    # as build_entry ignores them.
+    known = {m.id for m in metrics}
+    used = [i for i in [*output.metric_ids, getattr(output, "headline_id", None)] if i in known]
     return Draft(
         repo=repo.full_name,
         revision=revision,
         entry=entry,
-        fields=fields,
-        metric_ids=[m for m in output.metric_ids if m in {x.id for x in metrics}],
+        fields=_draft_fields(entry, output),
+        metric_ids=list(dict.fromkeys(used)),
     )
 
 
@@ -273,6 +391,7 @@ def writer(state: dict, config: RunnableConfig) -> dict:
                 checks.get(name),
                 revision,
                 runtime,
+                previous=drafts.get(name) if revision > 0 else None,
             )
         except (LLMOutputError, ValidationError) as error:
             errors.append({"repo": name, "node": NODE, "error": str(error)[:300]})

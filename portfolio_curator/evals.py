@@ -117,7 +117,6 @@ def claim_metrics(final_state: dict) -> dict:
     ]
     first_pass = [r for r in final_state.get("draft_rejections", [])]
     drafts = final_state.get("drafts", {})
-    fields_per_draft = 7  # title + six prose fields
     final_rejected = [
         r for c in checks.values() for r in c.rejections if r.stage == "writer"
     ]
@@ -127,7 +126,7 @@ def claim_metrics(final_state: dict) -> dict:
         "unsupportedClaimRate": _ratio(len(analyst_rejections), analyst_items),
         "rejectedByReason": dict(Counter(r.reason for r in analyst_rejections)),
         "drafts": len(drafts),
-        "draftFields": len(drafts) * fields_per_draft,
+        "draftFields": sum(len(d.fields) for d in drafts.values()),
         "draftFieldRejectionsAllPasses": len(first_pass),
         "draftFieldRejectionsFinal": len(final_rejected),
         "draftsPassingFactCheck": sum(1 for c in checks.values() if c.draft_ok),
@@ -166,6 +165,7 @@ def build_results(
             "labelledBy": "Renzo, by hand",
         },
         "models": runtime.config.models.model_dump(),
+        "siteSchemaVersion": runtime.schema_version,
         "tiers": tier_metrics(pairs),
         "claims": claim_metrics(final_state),
         "timing": {
