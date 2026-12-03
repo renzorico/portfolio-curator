@@ -170,6 +170,28 @@ CASES_V2: dict[str, dict] = {
     "bad_missing_story": _v2(story=_DROP),
     "bad_summary_121": _v2(summary="x" * 121),
     "bad_role_91": _v2(role="x" * 91),
+    "valid_title_60": _v2(title="t" * 60),
+    "valid_metric_at_caps": _v2(
+        metrics=[{"label": "l" * 110, "value": "v" * 24, "source": "s" * 160}] * 4
+    ),
+    "valid_leap_day": _v2(updatedAt="2028-02-29"),
+    "bad_title_61": _v2(title="t" * 61),
+    "bad_reserved_slug": _v2(slug="notes"),
+    "bad_date_feb_31": _v2(updatedAt="2026-02-31"),
+    "bad_not_leap_day": _v2(updatedAt="2027-02-29"),
+    "bad_http_repo_link": _v2(links={"repo": "http://github.com/renzorico/example"}),
+    "bad_http_live_link": _v2(
+        links={"live": "http://example.com", "repo": "https://github.com/renzorico/x"}
+    ),
+    "bad_five_metrics": _v2(metrics=[{"label": "l", "value": "1", "source": "s"}] * 5),
+    "bad_metric_label_111": _v2(
+        metrics=[{"label": "l" * 111, "value": "1", "source": "s"}]
+    ),
+    "bad_metric_value_25": _v2(metrics=[{"label": "l", "value": "v" * 25, "source": "s"}]),
+    "bad_metric_source_161": _v2(
+        metrics=[{"label": "l", "value": "1", "source": "s" * 161}]
+    ),
+    "bad_headline_value_25": _v2(headline={"label": "l", "value": "v" * 25, "source": "s"}),
 }
 
 ALL_CASES = [(1, name) for name in CASES] + [(2, name) for name in CASES_V2]

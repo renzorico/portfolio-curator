@@ -10,6 +10,7 @@ build before a pull request is opened.
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Literal, get_args
 from urllib.parse import urlparse
 
@@ -72,10 +73,18 @@ STORY_HEADING_MAX_LENGTH = 40
 STORY_TEXT_MAX_LENGTH = 220
 STORY_MIN_ITEMS = 2
 STORY_MAX_ITEMS = 3
+TITLE_MAX_LENGTH = 60
+METRICS_MAX_ITEMS = 4
+METRIC_MAX_LENGTHS: dict[str, int] = {"label": 110, "value": 24, "source": 160}
+# Section anchors the page uses; a project slug may not take one.
+RESERVED_SLUGS = frozenset(
+    {"about", "updates", "results", "evals", "schedule", "notes", "main", "index", "contact"}
+)
 
 # Cap for any draft text, keyed by the last part of its field key
 # ("summary", "problem", "story.2.heading", "story.2.text").
 _TEXT_CAPS = FIELD_MAX_LENGTHS | {
+    "title": TITLE_MAX_LENGTH,  # a version 2 cap; harmless for version 1
     "heading": STORY_HEADING_MAX_LENGTH,
     "text": STORY_TEXT_MAX_LENGTH,
 }
@@ -147,6 +156,36 @@ class Links(BaseModel):
         if not (self.live or self.repo):
             raise ValueError("at least one link is required")
         return self
+
+
+class MetricV2(Metric):
+    @field_validator("label", "value", "source")
+    @classmethod
+    def _metric_caps(cls, value: str, info: ValidationInfo) -> str:
+        return _capped(value, info.field_name, METRIC_MAX_LENGTHS[info.field_name])
+
+
+def metric_fits(label: str, value: str) -> bool:
+    """Whether a metric's label and value fit the version 2 caps (source is built in code)."""
+    caps = METRIC_MAX_LENGTHS
+    return 1 <= js_length(label) <= caps["label"] and 1 <= js_length(value) <= caps["value"]
+
+
+class LinksV2(Links):
+    @field_validator("live", "repo")
+    @classmethod
+    def _https_only(cls, value: str | None) -> str | None:
+        if value is not None and not value.startswith("https://"):
+            raise ValueError("must be an https:// link")
+        return value
+
+
+def _calendar_date(value: str) -> str:
+    try:
+        date.fromisoformat(value)
+    except ValueError as error:
+        raise ValueError("must be a real calendar date") from error
+    return value
 
 
 class DrawingV2(BaseModel):
@@ -251,11 +290,11 @@ class ProjectV2(_ProjectRules):
     summary: str
     role: str
     story: list[StoryItem] = Field(min_length=STORY_MIN_ITEMS, max_length=STORY_MAX_ITEMS)
-    headline: Metric | None = None
-    metrics: list[Metric] = Field(default_factory=list)
+    headline: MetricV2 | None = None
+    metrics: list[MetricV2] = Field(default_factory=list, max_length=METRICS_MAX_ITEMS)
     drawing: DrawingV2 | None = None
     stack: list[str] = Field(min_length=1, max_length=STACK_MAX_ITEMS)
-    links: Links
+    links: LinksV2
     status: ProjectStatus
     updatedAt: str  # noqa: N815 - field name is the JSON contract
     source: EntrySource
@@ -264,6 +303,23 @@ class ProjectV2(_ProjectRules):
     @classmethod
     def _capped_text(cls, value: str, info: ValidationInfo) -> str:
         return _capped(value, info.field_name, V2_FIELD_MAX_LENGTHS[info.field_name])
+
+    @field_validator("title")
+    @classmethod
+    def _title_cap(cls, value: str) -> str:
+        return _capped(value, "title", TITLE_MAX_LENGTH)
+
+    @field_validator("slug")
+    @classmethod
+    def _not_reserved(cls, value: str) -> str:
+        if value in RESERVED_SLUGS:
+            raise ValueError("slug is reserved for a page section")
+        return value
+
+    @field_validator("updatedAt")
+    @classmethod
+    def _real_date(cls, value: str) -> str:
+        return _calendar_date(value)
 
 
 def project_model(schema_version: int) -> type[Project] | type[ProjectV2]:

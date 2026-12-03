@@ -441,3 +441,38 @@ def test_fact_checker_rejects_headings_taken_on_master_or_earlier_in_the_run():
         "renzorico/b": [],  # first to use it in this run
         "renzorico/c": ["story.1.heading"],  # taken by b
     }
+
+
+def test_reserved_slugs_get_a_suffix():
+    assert rules.slug_for("notes") == "notes-project"
+    assert rules.slug_for("31-nits") == "31-nits"
+
+
+def test_v2_writer_skips_metrics_over_the_site_caps():
+    from portfolio_curator.nodes.writer import _showable
+
+    metrics = [
+        MetricClaim(id="m1", label="matches", value="74,848", quote="q", line=1),
+        MetricClaim(
+            id="m2", label="range", value="from 1864 to the present day", quote="q", line=1
+        ),
+        MetricClaim(id="m3", label="unit tests", value="42", quote="q", line=1),
+    ]
+    assert [m.id for m in _showable(metrics, 2)] == ["m1"]
+    assert [m.id for m in _showable(metrics, 1)] == ["m1", "m2"]
+
+
+def test_metric_source_fits_the_cap_for_long_repo_names():
+    from portfolio_curator.nodes.writer import _metric_source
+
+    name = "a-very-long-repository-name-for-a-data-project-about-housing-in-spain-2026"
+    repo = _repo(
+        full_name=f"renzorico/{name}",
+        name=name,
+        url=f"https://github.com/renzorico/{name}",
+        head_sha="f77064c3a170eab90f7ddc3b2c9b0737ede80619",
+    )
+    link = _metric_source(repo, 123)
+    assert len(link) <= 160 and "/blob/f77064c3a170/README.md#L123" in link
+    short_name = _metric_source(_repo(head_sha="f" * 40), 1)
+    assert f"/blob/{'f' * 40}/" in short_name  # full commit id when it fits

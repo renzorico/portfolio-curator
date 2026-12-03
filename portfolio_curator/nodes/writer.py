@@ -32,21 +32,26 @@ from portfolio_curator.nodes.common import log
 from portfolio_curator.runtime import Runtime, get_runtime
 from portfolio_curator.schema import (
     FIELD_MAX_LENGTHS,
+    METRIC_MAX_LENGTHS,
     STACK_MAX_ITEMS,
     STORY_HEADING_MAX_LENGTH,
     STORY_MAX_ITEMS,
     STORY_MIN_ITEMS,
     STORY_TEXT_MAX_LENGTH,
+    TITLE_MAX_LENGTH,
     V2_FIELD_MAX_LENGTHS,
     DrawingMotif,
     DrawingPen,
     ProjectCategory,
+    js_length,
+    metric_fits,
 )
 from portfolio_curator.untrusted import prepare_readme, quote_found
 
 NODE = "writer"
 PROSE_FIELDS = ("summary", "problem", "data", "approach", "challenge", "result")
-MAX_METRICS_SHOWN = 4
+MAX_METRICS_SHOWN = 4  # the site's cap (schema.METRICS_MAX_ITEMS)
+SHORT_SHA_LENGTH = 12
 
 
 class _Field(BaseModel):
@@ -57,7 +62,10 @@ class _Field(BaseModel):
 
 
 class _WriterBase(BaseModel):
-    title: str = Field(description="Human-readable project name, not the repo slug.")
+    title: str = Field(
+        description=f"Human-readable project name, not the repo slug; at most "
+        f"{TITLE_MAX_LENGTH} characters."
+    )
     summary: _Field = Field(
         description=f"One sentence, at most {FIELD_MAX_LENGTHS['summary']} characters."
     )
@@ -159,16 +167,28 @@ headline_id: the one verified metric that carries the project (an outcome a read
 or null when no metric does. stack: max {STACK_MAX_ITEMS} lowercase items."""
 
 
-def _verified_facts(facts: RepoFacts, check: FactCheck | None) -> tuple[list, list]:
+def _verified_facts(
+    facts: RepoFacts, check: FactCheck | None, schema_version: int
+) -> tuple[list, list]:
     if check is None:
-        return facts.claims, _showable(facts.metrics)
+        return facts.claims, _showable(facts.metrics, schema_version)
     claims = [c for c in facts.claims if c.id in check.verified_claim_ids]
     metrics = [m for m in facts.metrics if m.id in check.verified_metric_ids]
-    return claims, _showable(metrics)
+    return claims, _showable(metrics, schema_version)
 
 
-def _showable(metrics: list) -> list:
-    return [m for m in metrics if not rules.is_test_count_metric(m.label, m.value)]
+def _showable(metrics: list, schema_version: int) -> list:
+    """Metrics the Writer may use: no test counts, and within the site's caps.
+
+    The Analyst wrote these labels and values from the README, so the Writer can't
+    shorten them; one that doesn't fit is left out rather than failing the entry.
+    """
+    return [
+        m
+        for m in metrics
+        if not rules.is_test_count_metric(m.label, m.value)
+        and (schema_version == 1 or metric_fits(m.label, m.value))
+    ]
 
 
 def _user_prompt(
@@ -210,9 +230,17 @@ def _user_prompt(
 
 
 def _metric_source(repo: RepoSnapshot, line: int) -> str:
+    """Permalink to the README line at the scanned commit.
+
+    The site caps `source` (160 characters in schema version 2); a long repo name
+    falls back to an abbreviated commit id, which GitHub resolves the same way.
+    """
     path = repo.readme_path or "README.md"
     ref = repo.head_sha or "HEAD"
-    return f"{repo.url}/blob/{ref}/{path}#L{line}"
+    link = f"{repo.url}/blob/{ref}/{path}#L{line}"
+    if js_length(link) > METRIC_MAX_LENGTHS["source"] and repo.head_sha:
+        link = f"{repo.url}/blob/{repo.head_sha[:SHORT_SHA_LENGTH]}/{path}#L{line}"
+    return link
 
 
 def _status(repo: RepoSnapshot) -> str:
@@ -340,7 +368,7 @@ def write_repo(
     runtime: Runtime,
     previous: Draft | None = None,
 ) -> Draft:
-    claims, metrics = _verified_facts(facts, check)
+    claims, metrics = _verified_facts(facts, check, runtime.schema_version)
     version_two = runtime.schema_version == 2
     output = runtime.models.structured(
         node=NODE,

@@ -7,6 +7,7 @@ from datetime import datetime
 
 from portfolio_curator.config import Config
 from portfolio_curator.models import Action, RepoSnapshot, Tier
+from portfolio_curator.schema import RESERVED_SLUGS
 
 RECENT_DAYS = 30
 SEMI_RECENT_DAYS = 180
@@ -106,5 +107,6 @@ def action_for(repo: RepoSnapshot, tier: Tier) -> Action:
 
 
 def slug_for(repo_name: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", repo_name.lower()).strip("-")
-    return slug or "project"
+    slug = re.sub(r"[^a-z0-9]+", "-", repo_name.lower()).strip("-") or "project"
+    # The site reserves its section anchors (schema.RESERVED_SLUGS) for itself.
+    return f"{slug}-project" if slug in RESERVED_SLUGS else slug
