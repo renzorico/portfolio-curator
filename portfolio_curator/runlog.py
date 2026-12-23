@@ -85,7 +85,7 @@ class RunLog(_Model):
     entriesWritten: list[str]  # noqa: N815
     build: BuildEntry | None
     errors: int
-    siteSchemaVersion: int = 1  # noqa: N815 - entry shape written this run (1 or 2)
+    siteSchemaVersion: int = 1  # noqa: N815 - entry shape written this run (1, 2 or 3)
 
 
 NODE_ORDER = ("scout", "analyst", "judge", "writer", "fact_checker", "publisher")

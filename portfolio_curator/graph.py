@@ -25,7 +25,7 @@ from portfolio_curator.models import (
     RepoSnapshot,
 )
 from portfolio_curator.nodes.analyst import analyst
-from portfolio_curator.nodes.fact_checker import fact_checker
+from portfolio_curator.nodes.fact_checker import fact_checker, verify_facts
 from portfolio_curator.nodes.judge import judge
 from portfolio_curator.nodes.publisher import publisher
 from portfolio_curator.nodes.scout import scout
@@ -70,13 +70,15 @@ def build_graph():
     graph.add_node("scout", scout)
     graph.add_node("analyst", analyst)
     graph.add_node("judge", judge)
+    graph.add_node("verify_facts", verify_facts)
     graph.add_node("writer", writer)
     graph.add_node("fact_checker", fact_checker)
     graph.add_node("publisher", publisher)
     graph.add_edge(START, "scout")
     graph.add_edge("scout", "analyst")
     graph.add_edge("analyst", "judge")
-    graph.add_edge("judge", "writer")
+    graph.add_edge("judge", "verify_facts")
+    graph.add_edge("verify_facts", "writer")
     graph.add_edge("writer", "fact_checker")
     graph.add_conditional_edges(
         "fact_checker", route_after_fact_check, ["writer", "publisher", END]

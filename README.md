@@ -11,9 +11,11 @@ flowchart LR
     GH[(GitHub API<br/>via gh)] --> S[Scout<br/><i>no model</i>]
     S --> A[Analyst<br/>qwen3:14b]
     A --> J[Judge<br/>qwen3:14b + rules]
-    J --> W[Writer<br/>qwen2.5:14b-instruct]
-    W --> F[Fact-checker<br/>code + qwen3:14b]
-    F -- "rejected draft<br/>(max 1 revision)" --> W
+    J --> V[Fact-checker<br/>checks the facts]
+    V --> W[Writer<br/>qwen2.5:14b-instruct]
+    W --> D[Designer<br/>qwen3:14b + code]
+    D --> F[Fact-checker<br/>code + qwen3:14b]
+    F -- "rejected draft<br/>(max 2 revisions)" --> W
     F --> P[Publisher<br/><i>no model</i>]
     P --> B[npm run build]
     B --> PR[[PR on terminal-portfolio]]
@@ -30,8 +32,9 @@ instead of being swapped per repo on one GPU.
 | Scout | none | Lists repos pushed in the last 7 days with `gh`: README, languages, homepage, commit counts, contributors, current portfolio entries. Applies exclusion rules (forks, `data-*` Le Wagon exercises, dotfiles). |
 | Analyst | qwen3:14b | Extracts claims and metrics from the README. Each one quotes a README line and gives its line number. |
 | Judge | qwen3:14b + rules | Scores five criteria, 0-2 each. The model scores real data, shipped end to end, and DA/DS relevance, and flags course exercises. Code scores "numbers with a source" (metrics whose quote is verified) and recency, and sets shipped to 2 when the repo links an http(s) homepage (the model tended to ignore it). The total gives the tier: featured ≥8, standard ≥6, archive ≥4, otherwise skip. Featured also needs shipped = 2 and at least one sourced number; otherwise the repo drops to standard. The Judge sees the Analyst's facts, never the raw README. |
-| Writer | qwen2.5:14b-instruct | Writes the entry in the shape the site's schema on master expects (see below). Schema version 2: a summary, 2-3 `story` sections with headings specific to the project, an optional `headline` metric, and `drawing.pen`. Version 1: five fixed prose fields plus `drawing.pen` and `drawing.motif`. Every text cites fact ids. Code sets slug, links, role, status, order, dates and metric sources. |
-| Fact-checker | code + qwen3:14b | Code checks that every quote appears in the README near its line, that every number in a claim or metric appears in its own quote, that every number in a draft text or heading appears in a verified quote from the same README, that every text cites at least one verified fact, that each text fits the site's length cap, and that no story heading is a generic label (Problem, Results, Overview...). The model then checks that each quote supports its claim. Rejected drafts go back to the Writer once with feedback. Drafts that still fail are dropped. |
+| Writer | qwen2.5:14b-instruct | Writes the entry in the shape the site's schema on master expects (see below). Schema version 2: a summary, 2-3 `story` sections with headings specific to the project, an optional `headline` metric, and `drawing.pen`. Version 3 adds `look`, from the Designer. Version 1: five fixed prose fields plus `drawing.pen` and `drawing.motif`. Every text cites fact ids. Code sets slug, links, role, status, order, dates and metric sources. |
+| Designer | qwen3:14b + code | Runs inside the Writer stage ([`designer.py`](portfolio_curator/nodes/designer.py)) when the site's schema has `look`. It is told how the site is designed, then picks a colour set nobody wears yet, writes the teaser and the opening text, and says what to draw: a quantity (`crowd`), a percentage (`share`), a comparison (`compare`) or a process (`steps`). It returns fact ids; code reads the numbers from verified metrics, checks that a comparison counts one kind of thing and that each step uses words from the README lines it cites, and falls back to another drawing when one doesn't hold. Texts get up to 3 attempts. If none holds, the project is still published, in plain colours. |
+| Fact-checker | code + qwen3:14b | Code checks that every quote appears in the README near its line, that every number in a claim or metric appears in its own quote, that every number in a draft text or heading appears in a verified quote from the same README, that every text cites at least one verified fact, that each text fits the site's length cap, and that no story heading is a generic label (Problem, Results, Overview...). The model then checks that each quote supports its claim. The facts are checked before the Writer starts, so no draft is built on a rejected one; drafts are checked after it. Rejected drafts go back to the Writer up to twice with feedback. Drafts that still fail are dropped. |
 | Publisher | none | Uses its own checkout of terminal-portfolio, reset to `origin/master` at the start of the run, and creates a `curator/<date>` branch. Writes the entries, the run log and the eval results, validates with the site's zod schema and runs `npm run build`. Then pushes the branch and opens a PR. It never pushes to master. |
 
 Different model families write and check (qwen2.5 writes, qwen3 checks), so the checker does
@@ -40,13 +43,13 @@ returns empty content when given a JSON schema in Ollama 0.33.0, with or without
 
 ### Rules the pipeline follows
 
-- **Hand-written entries are never overwritten.** If an entry for a repo has `"source": "manual"`, the decision is `keep` and the Judge's tier is only logged.
-- **Private repos** are read and scored. They are never written, and never named in the run log or PR, unless listed in `filters.private_allowlist`.
+- **Hand-written entries are never overwritten.** If an entry for a repo has `"source": "manual"`, the decision is `keep` and the Judge's tier is only logged. An entry belongs to a repo by its code link, its live link or its slug, because some hand-written entries have no code link.
+- **Private repos** are read and scored. They are never written, and never named in the run log or PR, unless listed in `filters.private_allowlist`. An allowlisted one gets its live link only, never a code link, and is skipped when it has no live site.
 - **Links come from GitHub metadata**, never from model text.
 - **Every metric's `source`** is a permalink to the README line at the scanned commit.
 - GitHub metadata (commit counts, languages, dates) is context for the models, never a claim. Analyst "metrics" built from it are rejected because no README line contains them.
 - If the base branch's schema has no `drawing` field yet, the Publisher drops `drawing` and says so in the PR.
-- **The entry shape follows master.** `curator run` and `curator eval` first sync `work/terminal-portfolio` to `origin/master` and read `lib/project-schema.ts` through Node. If it has a `story` field, the Writer writes schema version 2; otherwise version 1. A site change takes effect on the first run after it merges, with no flag to flip. The run log and eval results record the version as `siteSchemaVersion`.
+- **The entry shape follows master.** `curator run` and `curator eval` first sync `work/terminal-portfolio` to `origin/master` and read `lib/project-schema.ts` through Node. If it has a `look` field, entries are schema version 3; with only `story`, version 2; otherwise version 1. A site change takes effect on the first run after it merges, with no flag to flip. The run log and eval results record the version as `siteSchemaVersion`.
 - **No test-count metrics.** Metrics counting tests, golden cases or validation checks are never shown and don't count as sourced numbers for the Judge ([`rules.is_test_count_metric`](portfolio_curator/rules.py)). Outcome numbers only.
 
 ## Security model
@@ -108,6 +111,8 @@ security add-generic-password -s portfolio-curator-github-write -a renzorico -w
 .venv/bin/curator run --dry-run    # writes runs/<date>/content/... locally; no git, no PR
 ```
 
+`--site PATH` (dry runs only) follows a local terminal-portfolio checkout, as it is, instead of master. Use it to try a site change with the agents before merging.
+
 Options: `--days N` widens the window, `--repos a,b` restricts it to named repos, `--no-pr` commits locally without pushing, and `--no-tracing`.
 `--dev-gh-auth` reads GitHub with your `gh` login instead of the Keychain token. It works only with `--dry-run` or `--no-pr`, for development; nothing is pushed.
 
@@ -127,7 +132,7 @@ How to read the results:
 - **`withinOneTier`**: share of repos within one tier of my label. A one-tier miss (say standard vs archive) is cheap to fix in review.
 - **`publishDecision`**: whether a repo should appear at all (any tier vs skip).
 - **`confusion`**: rows are my labels, columns are predictions, in the order featured, standard, archive, skip.
-- **`claims.unsupportedClaimRate`**: share of the Analyst's claims and metrics that the fact-checker rejected. This measures how often the model makes things up before checking. Published text has no unsupported claims by construction, because failing drafts are dropped. `draftFieldRejections*` shows how often the Writer added unsupported numbers, and whether one revision fixed them.
+- **`claims.unsupportedClaimRate`**: share of the Analyst's claims and metrics that the fact-checker rejected. This measures how often the model makes things up before checking. Published text has no unsupported claims by construction, because failing drafts are dropped. `draftFieldRejections*` shows how often the Writer added unsupported numbers, and whether revisions fixed them.
 - **`timing`**: wall time for the whole eval, seconds per repo, and per-node calls and tokens.
 
 To test a Judge or rule change without the hour-long eval, re-score the last eval's saved Analyst facts:
@@ -177,7 +182,7 @@ The site's "How this site updates itself" sheet reads these files. Both carry `s
 | `nodes[]` | Always six, in pipeline order: `node`, `model` (null if none), `seconds`, `modelSeconds`, `calls`, `promptTokens`, `completionTokens` |
 | `totals` | `promptTokens`, `completionTokens`, `modelCalls` |
 | `entriesWritten[]`, `build` (`{ok, seconds}` or null), `errors` (count) | Outcome |
-| `siteSchemaVersion` | Entry shape written this run: 1 (five prose fields) or 2 (`story` + `headline`). Additive; the file's `schemaVersion` stays 1 |
+| `siteSchemaVersion` | Entry shape written this run: 1 (five prose fields), 2 (`story` + `headline`) or 3 (2 + `look`). Additive; the file's `schemaVersion` stays 1 |
 
 **`content/evals/latest.json`** ([`evals.py`](portfolio_curator/evals.py)): overwritten on each eval. Keys: `evaluatedAt`, `labelSet`, `models`, `siteSchemaVersion`, `tiers` (`accuracy`, `withinOneTier`, `macroF1`, `perTier.<tier>.{precision, recall, f1, support, predicted}`, `confusion`, `publishDecision`), `claims` (see Evals), `timing`, `rows[]` (`repo`, `expected`, `predicted`, `total`, `reason`). Ratios are 0-1, or null when undefined (for example, no predictions in a tier).
 
@@ -191,7 +196,7 @@ The site's "How this site updates itself" sheet reads these files. Both carry `s
 .venv/bin/ruff check .
 ```
 
-`tests/test_schema_parity.py` runs the site's real zod schema through Node on fixtures for both schema versions. It reads the checkout's version, then fails if the matching pydantic port ([`schema.py`](portfolio_curator/schema.py): `Project` for version 1, `ProjectV2` for version 2) disagrees on any fixture, or if the enums drift. The other version's fixtures are skipped. It defaults to `../terminal-portfolio`; set `TERMINAL_PORTFOLIO_DIR` to point at another checkout, for example `work/terminal-portfolio` to test against master.
+`tests/test_schema_parity.py` runs the site's real zod schema through Node on fixtures for every schema version. It reads the checkout's version, then fails if the matching pydantic port ([`schema.py`](portfolio_curator/schema.py): `Project` for version 1, `ProjectV2` for version 2, `ProjectV3` for version 3) disagrees on any fixture, or if the enums drift. The other version's fixtures are skipped. It defaults to `../terminal-portfolio`; set `TERMINAL_PORTFOLIO_DIR` to point at another checkout, for example `work/terminal-portfolio` to test against master.
 
 ## Dependencies
 

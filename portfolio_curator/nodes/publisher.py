@@ -233,7 +233,23 @@ def _push_and_open_pr(
     return created.stdout.strip().splitlines()[-1]
 
 
-def pr_body(run_log: RunLog, notes: list[str], evals_included: bool) -> str:
+def _shown_on_site(entry: dict) -> list[str]:
+    """How an entry will look, so it can be reviewed without reading its JSON."""
+    look = entry.get("look")
+    if look is None:
+        return [f"- **{entry['title']}**: no drawing yet, it shows in plain colours"]
+    figure = look.get("figure")
+    return [
+        f"- **{entry['title']}** in {look['palette']}, "
+        + (f"drawn as {figure['kind']}" if figure else "without a drawing"),
+        f"  - Teaser: {look['teaser']}",
+        f"  - Opening: {look['hook']}",
+    ]
+
+
+def pr_body(
+    run_log: RunLog, notes: list[str], evals_included: bool, entries: dict[str, dict]
+) -> str:
     lines = [
         f"Weekly portfolio review for {run_log.runDate}, proposed by "
         "[portfolio-curator](https://github.com/renzorico/portfolio-curator). "
@@ -247,6 +263,9 @@ def pr_body(run_log: RunLog, notes: list[str], evals_included: bool) -> str:
             f"| {decision.repo} | {decision.tier} | {decision.action} | "
             f"{decision.total}/10 ({decision.reason}) |"
         )
+    if entries:
+        lines += ["", "New or updated on the site (see the preview deployment):", ""]
+        lines += [line for entry in entries.values() for line in _shown_on_site(entry)]
     lines += [
         "",
         f"- Repos seen: {len(run_log.reposSeen)}; entries written: "
@@ -318,8 +337,10 @@ def publisher(state: dict, config: RunnableConfig) -> dict:
         runtime.telemetry.record_node_time(NODE, time.perf_counter() - started)
         run_log = _finish_log(state, runtime, written, None)
         _write_files(out, entries, run_log, evals)
+        if runtime.site_checkout is not None:
+            _, notes = _validate_entries(runtime.site_checkout, entries)
         log.info("dry run: wrote %s", out)
-        return {"publish": {"mode": "dry-run", "path": str(out)}}
+        return {"publish": {"mode": "dry-run", "path": str(out), "notes": notes}}
 
     branch = f"{runtime.config.branch_prefix}{runtime.run_date}"
     checkout = _prepare_checkout(runtime, branch)
@@ -362,7 +383,7 @@ def publisher(state: dict, config: RunnableConfig) -> dict:
         ],
         cwd=checkout,
     )
-    body = pr_body(run_log, notes, evals is not None)
+    body = pr_body(run_log, notes, evals is not None, entries)
     title = f"Curator: weekly portfolio review {runtime.run_date}"
     url = (
         _push_and_open_pr(runtime, checkout, branch, body, title)

@@ -259,6 +259,37 @@ def _reject(repo: RepoSnapshot, stage: str, item: str, text: str, reason: str) -
     return Rejection(repo=repo.full_name, stage=stage, item=item, text=shown[:300], reason=reason)
 
 
+def _checked_facts(
+    repo: RepoSnapshot, facts: RepoFacts, runtime: Runtime, errors: list[dict]
+) -> tuple[list, list, list]:
+    try:
+        return check_facts(repo, facts, runtime)
+    except LLMOutputError as error:
+        errors.append({"repo": repo.full_name, "node": NODE, "error": str(error)})
+        return [], [], []
+
+
+def verify_facts(state: dict, config: RunnableConfig) -> dict:
+    """Check the Analyst's facts before anyone writes, so no draft is built on a rejected one."""
+    runtime = get_runtime(config)
+    started = time.perf_counter()
+    repos = {repo.full_name: repo for repo in state["repos"]}
+    errors = list(state.get("errors", []))
+    checks: dict[str, FactCheck] = {}
+    for name, facts in sorted(state["facts"].items()):
+        claim_ids, metric_ids, rejections = _checked_facts(repos[name], facts, runtime, errors)
+        checks[name] = FactCheck(
+            repo=name,
+            verified_claim_ids=claim_ids,
+            verified_metric_ids=metric_ids,
+            rejections=rejections,
+            draft_ok=False,
+            feedback=[],
+        )
+    runtime.telemetry.record_node_time(NODE, time.perf_counter() - started)
+    return {"checks": checks, "errors": errors}
+
+
 def fact_checker(state: dict, config: RunnableConfig) -> dict:
     runtime = get_runtime(config)
     started = time.perf_counter()
@@ -277,16 +308,14 @@ def fact_checker(state: dict, config: RunnableConfig) -> dict:
 
     for name, facts in sorted(state["facts"].items()):
         repo = repos[name]
-        if name in previous:  # facts were checked on the first pass; reuse
+        if name in previous:  # facts were checked before writing; reuse
             claim_ids = previous[name].verified_claim_ids
             metric_ids = previous[name].verified_metric_ids
             fact_rejections = [r for r in previous[name].rejections if r.stage == "analyst"]
         else:
-            try:
-                claim_ids, metric_ids, fact_rejections = check_facts(repo, facts, runtime)
-            except LLMOutputError as error:
-                errors.append({"repo": name, "node": NODE, "error": str(error)})
-                claim_ids, metric_ids, fact_rejections = [], [], []
+            claim_ids, metric_ids, fact_rejections = _checked_facts(
+                repo, facts, runtime, errors
+            )
         draft = state.get("drafts", {}).get(name)
         draft_rejections, feedback = (
             check_draft(repo, facts, draft, claim_ids, metric_ids, frozenset(taken))

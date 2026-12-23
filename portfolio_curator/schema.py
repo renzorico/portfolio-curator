@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from datetime import date
-from typing import Literal, get_args
+from typing import Annotated, Literal, get_args
 from urllib.parse import urlparse
 
 from pydantic import (
@@ -42,6 +42,20 @@ DrawingMotif = Literal[
     "buffer",
 ]
 
+PaletteName = Literal[
+    "lagoon",
+    "lilac",
+    "lemon",
+    "cherry",
+    "sky",
+    "petrol",
+    "rose",
+    "mint",
+    "cocoa",
+    "apricot",
+]
+
+PALETTE_NAMES: tuple[str, ...] = get_args(PaletteName)
 PROJECT_TIERS: tuple[str, ...] = get_args(ProjectTier)
 PROJECT_CATEGORIES: tuple[str, ...] = get_args(ProjectCategory)
 PROJECT_STATUSES: tuple[str, ...] = get_args(ProjectStatus)
@@ -76,14 +90,34 @@ STORY_MAX_ITEMS = 3
 TITLE_MAX_LENGTH = 60
 METRICS_MAX_ITEMS = 4
 METRIC_MAX_LENGTHS: dict[str, int] = {"label": 110, "value": 24, "source": 160}
+# Schema version 3 (Dec 2026): version 2 plus an optional `look`, which dresses a
+# project the site has no hand-made drawing for.
+LOOK_MAX_LENGTHS: dict[str, int] = {"teaser": 70, "hook": 170}
+FIGURE_LABEL_MAX_LENGTH = 80
+FIGURE_STEP_MAX_LENGTH = 24
+FIGURE_MIN_STEPS = 3
+FIGURE_MAX_STEPS = 5
+FIGURE_COMPARE_MAX_ITEMS = 5
 # Section anchors the page uses; a project slug may not take one.
 RESERVED_SLUGS = frozenset(
-    {"about", "updates", "results", "evals", "schedule", "notes", "main", "index", "contact"}
+    {
+        "top",
+        "more",
+        "about",
+        "updates",
+        "results",
+        "evals",
+        "schedule",
+        "notes",
+        "main",
+        "index",
+        "contact",
+    }
 )
 
 # Cap for any draft text, keyed by the last part of its field key
 # ("summary", "problem", "story.2.heading", "story.2.text").
-_TEXT_CAPS = FIELD_MAX_LENGTHS | {
+_TEXT_CAPS = FIELD_MAX_LENGTHS | LOOK_MAX_LENGTHS | {
     "title": TITLE_MAX_LENGTH,  # a version 2 cap; harmless for version 1
     "heading": STORY_HEADING_MAX_LENGTH,
     "text": STORY_TEXT_MAX_LENGTH,
@@ -322,5 +356,78 @@ class ProjectV2(_ProjectRules):
         return _calendar_date(value)
 
 
+class _Quantity(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str
+    shown: str
+    value: float = Field(gt=0, strict=True, allow_inf_nan=False)
+
+    @field_validator("label")
+    @classmethod
+    def _label(cls, value: str) -> str:
+        return _capped(value, "label", FIGURE_LABEL_MAX_LENGTH)
+
+    @field_validator("shown")
+    @classmethod
+    def _shown(cls, value: str) -> str:
+        return _capped(value, "shown", METRIC_MAX_LENGTHS["value"])
+
+
+class CrowdFigure(_Quantity):
+    kind: Literal["crowd"]
+
+
+class ShareFigure(_Quantity):
+    kind: Literal["share"]
+    value: float = Field(gt=0, le=100, strict=True)
+
+
+class CompareFigure(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["compare"]
+    items: list[_Quantity] = Field(min_length=2, max_length=FIGURE_COMPARE_MAX_ITEMS)
+
+
+class StepsFigure(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["steps"]
+    steps: list[str] = Field(min_length=FIGURE_MIN_STEPS, max_length=FIGURE_MAX_STEPS)
+
+    @field_validator("steps")
+    @classmethod
+    def _steps(cls, value: list[str]) -> list[str]:
+        return [_capped(step, "step", FIGURE_STEP_MAX_LENGTH) for step in value]
+
+
+Figure = Annotated[
+    CrowdFigure | ShareFigure | CompareFigure | StepsFigure, Field(discriminator="kind")
+]
+
+
+class Look(BaseModel):
+    """Colours, words and drawing for a project the site has no hand-made drawing for."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    palette: PaletteName
+    teaser: str
+    hook: str
+    figure: Figure | None = None
+
+    @field_validator("teaser", "hook")
+    @classmethod
+    def _texts(cls, value: str, info: ValidationInfo) -> str:
+        return _capped(value, info.field_name, LOOK_MAX_LENGTHS[info.field_name])
+
+
+class ProjectV3(ProjectV2):
+    """One file in terminal-portfolio's content/projects/ (schema version 3)."""
+
+    look: Look | None = None
+
+
 def project_model(schema_version: int) -> type[Project] | type[ProjectV2]:
-    return ProjectV2 if schema_version == 2 else Project
+    return {1: Project, 2: ProjectV2, 3: ProjectV3}[schema_version]

@@ -36,6 +36,7 @@ class ModelConfig(_Strict):
     analyst: str
     judge: str
     writer: str
+    designer: str
     fact_checker: str
 
 

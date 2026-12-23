@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from langchain_core.runnables import RunnableConfig
 
@@ -30,6 +31,7 @@ class Runtime:
     only_repos: list[str] | None = None  # weekly run restricted to these names
     write_token: Secret | None = None
     existing_entries: list[dict] = field(default_factory=list)
+    site_checkout: Path | None = None  # what entries are validated against
     schema_version: int = 1  # the site's entry shape on the base branch (site.py)
 
     @property

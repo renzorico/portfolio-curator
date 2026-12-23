@@ -121,9 +121,10 @@ def _guard_ollama() -> None:
         )
 
 
-def _read_site_schema(runtime: Runtime) -> None:
-    """Sync the site checkout to the base branch and write entries in its schema's shape."""
-    checkout = site.sync_checkout(runtime.config)
+def _read_site_schema(runtime: Runtime, local_site: Path | None = None) -> None:
+    """Write entries in the shape the site expects: master's, or a local checkout's as it is."""
+    checkout = local_site or site.sync_checkout(runtime.config)
+    runtime.site_checkout = checkout
     runtime.schema_version = site.detect_schema_version(checkout)
 
 
@@ -153,6 +154,8 @@ def _invoke(runtime: Runtime) -> dict:
 
 
 def cmd_run(config: Config, args: argparse.Namespace) -> int:
+    if args.site and not args.dry_run:
+        raise SystemExit("--site is only allowed with --dry-run")
     _guard_ollama()
     if args.days:
         config = config.model_copy(update={"lookback_days": args.days})
@@ -160,7 +163,7 @@ def cmd_run(config: Config, args: argparse.Namespace) -> int:
         setup_tracing(config.tracing)
     runtime = _runtime(config, args, publish=not args.dry_run, explicit=None)
     runtime.only_repos = args.repos.split(",") if args.repos else None
-    _read_site_schema(runtime)
+    _read_site_schema(runtime, Path(args.site).resolve() if args.site else None)
     final = _invoke(runtime)
     save_local_state(final, runtime, "run")
     print(json.dumps(final.get("publish", {}), indent=2))
@@ -278,6 +281,10 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--days", type=int, help="override lookback_days")
     run.add_argument(
         "--repos", help="comma-separated repo names to restrict the window to"
+    )
+    run.add_argument(
+        "--site",
+        help="dry runs only: follow this terminal-portfolio checkout instead of master",
     )
     run.add_argument("--no-tracing", action="store_true")
     run.add_argument(

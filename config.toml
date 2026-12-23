@@ -30,6 +30,7 @@ ignore_contributors = ["claude", "copilot", "codex"]
 analyst = "qwen3:14b"
 judge = "qwen3:14b"
 writer = "qwen2.5:14b-instruct"
+designer = "qwen3:14b"
 fact_checker = "qwen3:14b"
 
 [ollama]
@@ -44,7 +45,7 @@ request_timeout_seconds = 600
 readme_max_chars = 14000
 max_claims = 12
 max_metrics = 6
-max_writer_revisions = 1
+max_writer_revisions = 2
 
 [tiers]
 # Thresholds on the judge's total score (0-10).

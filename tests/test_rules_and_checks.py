@@ -476,3 +476,23 @@ def test_metric_source_fits_the_cap_for_long_repo_names():
     assert len(link) <= 160 and "/blob/f77064c3a170/README.md#L123" in link
     short_name = _metric_source(_repo(head_sha="f" * 40), 1)
     assert f"/blob/{'f' * 40}/" in short_name  # full commit id when it fits
+
+
+def test_facts_are_checked_before_anyone_writes():
+    from portfolio_curator.nodes.fact_checker import SupportOutput, verify_facts
+    from portfolio_curator.runtime import RUNTIME_KEY, Runtime
+
+    class Supports:
+        def structured(self, **_):
+            return SupportOutput(verdicts=[{"id": "c1", "supported": False}])
+
+    runtime = Runtime(
+        config=CONFIG, github=None, models=Supports(), telemetry=Telemetry(),
+        started_at=datetime(2026, 12, 21, tzinfo=UTC), schema_version=3,
+    )
+    quotes = [fact.quote for fact in [*FACTS.claims, *FACTS.metrics]]
+    repo = _repo(readme="\n".join(quotes))
+    state = {"repos": [repo], "facts": {repo.full_name: FACTS}}
+    check = verify_facts(state, {"configurable": {RUNTIME_KEY: runtime}})["checks"][repo.full_name]
+    assert "c1" not in check.verified_claim_ids
+    assert not check.draft_ok

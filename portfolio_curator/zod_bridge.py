@@ -32,7 +32,9 @@ class ZodReport:
 
     @property
     def schema_version(self) -> int:
-        """1: problem/data/approach/challenge/result fields. 2: `story` sections + `headline`."""
+        """1: five fixed prose fields. 2: `story` sections + `headline`. 3: 2 plus `look`."""
+        if "look" in self.fields:
+            return 3
         return 2 if "story" in self.fields else 1
 
 
