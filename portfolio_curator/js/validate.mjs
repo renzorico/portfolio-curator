@@ -35,6 +35,7 @@ const enums = {
   sources: schema.ENTRY_SOURCES ?? null,
   pens: schema.DRAWING_PENS ?? null,
   motifs: schema.DRAWING_MOTIFS ?? null,
+  palettes: schema.PALETTE_NAMES ?? null,
 };
 
 // Top-level keys tell the curator which entry shape the site expects.

@@ -48,9 +48,7 @@ def _select(all_repos: list[dict], runtime: Runtime) -> list[dict]:
     return selected
 
 
-def _snapshot(
-    meta: dict, runtime: Runtime, entries_by_repo: dict[str, dict]
-) -> RepoSnapshot:
+def _snapshot(meta: dict, runtime: Runtime) -> RepoSnapshot:
     config = runtime.config
     snapshot = RepoSnapshot(
         full_name=meta["nameWithOwner"],
@@ -65,7 +63,7 @@ def _snapshot(
         description=meta.get("description") or None,
         topics=[topic["name"] for topic in meta.get("repositoryTopics") or []],
         excluded_reason=rules.exclusion_reason(meta, config),
-        existing_entry=entries_by_repo.get(meta["url"].lower()),
+        existing_entry=rules.find_entry(meta, runtime.existing_entries),
     )
     if snapshot.excluded_reason:
         return snapshot  # don't spend API calls on repos the rules already skip
@@ -92,13 +90,8 @@ def scout(state: dict, config: RunnableConfig) -> dict:
     runtime = get_runtime(config)
     started = time.perf_counter()
     runtime.existing_entries = load_existing_entries(runtime)
-    entries_by_repo = {
-        entry["links"]["repo"].lower(): entry
-        for entry in runtime.existing_entries
-        if entry.get("links", {}).get("repo")
-    }
     all_repos = runtime.github.list_repos(runtime.config.owner)
     selected = sorted(_select(all_repos, runtime), key=lambda meta: meta["name"])
-    repos = [_snapshot(meta, runtime, entries_by_repo) for meta in selected]
+    repos = [_snapshot(meta, runtime) for meta in selected]
     runtime.telemetry.record_node_time("scout", time.perf_counter() - started)
     return {"repos": repos}

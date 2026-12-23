@@ -4,10 +4,10 @@ The entry shape follows the site's schema version on the base branch
 (`runtime.schema_version`, read at the start of each run): version 1 has five
 fixed prose fields and a pen + motif drawing; version 2 has 2-3 `story`
 sections with project-specific headings, an optional `headline` metric and a
-pen only. The model writes prose and picks enums. Everything
-else is set in code from GitHub metadata or rules: slug, links, status,
-role, order, dates, metric sources. Every prose field must cite claim ids,
-which the Fact-checker verifies.
+pen only; version 3 adds `look`, which the Designer (designer.py) makes. The model
+writes prose and picks enums. Everything else is set in code from GitHub
+metadata or rules: slug, links, status, role, order, dates, metric sources.
+Every prose field must cite claim ids, which the Fact-checker verifies.
 """
 
 from __future__ import annotations
@@ -29,6 +29,8 @@ from portfolio_curator.models import (
     RepoSnapshot,
 )
 from portfolio_curator.nodes.common import log
+from portfolio_curator.nodes.designer import try_design
+from portfolio_curator.nodes.shorten import shorten
 from portfolio_curator.runtime import Runtime, get_runtime
 from portfolio_curator.schema import (
     FIELD_MAX_LENGTHS,
@@ -38,6 +40,7 @@ from portfolio_curator.schema import (
     STORY_MAX_ITEMS,
     STORY_MIN_ITEMS,
     STORY_TEXT_MAX_LENGTH,
+    SUMMARY_MAX_LENGTH,
     TITLE_MAX_LENGTH,
     V2_FIELD_MAX_LENGTHS,
     DrawingMotif,
@@ -129,7 +132,8 @@ class WriterOutputV2(_WriterBase):
     pen: DrawingPen
 
 
-_RULES = """Use ONLY the facts provided. Never add a number, date, name, tool or outcome that is not
+_RULES = """Always write in English, also when the facts are in Spanish.
+Use ONLY the facts provided. Never add a number, date, name, tool or outcome that is not
 in a fact; if a part has little support, write less rather than guessing.
 Voice: short, plain, specific English, in the author's first person where natural ("I scraped",
 "I built"). No marketing words (revolutionary, cutting-edge, seamless, powerful, leverage,
@@ -236,6 +240,8 @@ def _metric_source(repo: RepoSnapshot, line: int) -> str:
     falls back to an abbreviated commit id, which GitHub resolves the same way.
     """
     path = repo.readme_path or "README.md"
+    if repo.private:
+        return f"{path} line {line}"
     ref = repo.head_sha or "HEAD"
     link = f"{repo.url}/blob/{ref}/{path}#L{line}"
     if js_length(link) > METRIC_MAX_LENGTHS["source"] and repo.head_sha:
@@ -248,7 +254,7 @@ def _status(repo: RepoSnapshot) -> str:
         return "archived"
     return (
         "live"
-        if repo.homepage and repo.homepage.startswith("https://")
+        if rules.live_link(repo)
         else "maintained"
     )
 
@@ -301,9 +307,6 @@ def build_entry(
         for i in output.metric_ids
         if i in by_id and by_id[i] is not headline
     ][:MAX_METRICS_SHOWN]
-    links = {"repo": repo.url}
-    if repo.homepage and repo.homepage.startswith("https://"):
-        links = {"live": repo.homepage, "repo": repo.url}
     entry = {
         "slug": (repo.existing_entry or {}).get("slug") or rules.slug_for(repo.name),
         "title": _clean(output.title) or repo.name,
@@ -331,7 +334,7 @@ def build_entry(
             :STACK_MAX_ITEMS
         ]
         or [next(iter(repo.languages), "python").lower()],
-        "links": links,
+        "links": rules.links_for(repo),
         "status": _status(repo),
         "updatedAt": runtime.run_date,
         "source": "agent",
@@ -367,9 +370,11 @@ def write_repo(
     revision: int,
     runtime: Runtime,
     previous: Draft | None = None,
+    looks: list[dict] | None = None,
 ) -> Draft:
+    """`looks`: how the other projects are dressed, on the site and in this run."""
     claims, metrics = _verified_facts(facts, check, runtime.schema_version)
-    version_two = runtime.schema_version == 2
+    version_two = runtime.schema_version >= 2
     output = runtime.models.structured(
         node=NODE,
         model=runtime.config.models.writer,
@@ -379,16 +384,30 @@ def write_repo(
         ),
         schema=WriterOutputV2 if version_two else WriterOutput,
     )
+    summary = _clean(output.summary.text)
+    if js_length(summary) > SUMMARY_MAX_LENGTH:
+        output.summary.text = shorten(
+            summary, SUMMARY_MAX_LENGTH, runtime.config.models.writer, runtime
+        )
     entry = build_entry(repo, decision, output, metrics, runtime)
     # Metric ids the draft shows, headline included; ids the model made up are ignored,
     # as build_entry ignores them.
     known = {m.id for m in metrics}
     used = [i for i in [*output.metric_ids, getattr(output, "headline_id", None)] if i in known]
+    fields = _draft_fields(entry, output)
+    if runtime.schema_version >= 3:
+        designed = try_design(
+            repo, entry, claims, metrics, looks or [], runtime, getattr(output, "headline_id", None)
+        )
+        if designed is not None:
+            entry["look"], look_fields, look_metrics = designed
+            fields |= look_fields
+            used += look_metrics
     return Draft(
         repo=repo.full_name,
         revision=revision,
         entry=entry,
-        fields=_draft_fields(entry, output),
+        fields=fields,
         metric_ids=list(dict.fromkeys(used)),
     )
 
@@ -416,6 +435,9 @@ def writer(state: dict, config: RunnableConfig) -> dict:
         if revision > 0 and checks.get(name) and checks[name].draft_ok:
             continue  # only revise drafts the fact-checker rejected
         log.info("writer: %s (revision %d)", repos[name].name, revision)
+        slug = (repos[name].existing_entry or {}).get("slug")
+        others = [e for e in runtime.existing_entries if e.get("slug") != slug]
+        others += [draft.entry for other, draft in drafts.items() if other != name]
         try:
             drafts[name] = write_repo(
                 repos[name],
@@ -425,6 +447,7 @@ def writer(state: dict, config: RunnableConfig) -> dict:
                 revision,
                 runtime,
                 previous=drafts.get(name) if revision > 0 else None,
+                looks=[entry["look"] for entry in others if entry.get("look")],
             )
         except (LLMOutputError, ValidationError) as error:
             errors.append({"repo": name, "node": NODE, "error": str(error)[:300]})

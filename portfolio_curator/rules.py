@@ -98,12 +98,44 @@ def action_for(repo: RepoSnapshot, tier: Tier) -> Action:
     """What the Publisher may do. Hand-written entries are never overwritten."""
     if not repo.publishable:
         return "none"
+    if repo.private and not live_link(repo):
+        return "none"  # nothing a visitor could open
     existing = repo.existing_entry
     if existing is not None:
         if existing.get("source") != "agent":
             return "keep"
         return "keep" if tier == "skip" else "update"
     return "none" if tier == "skip" else "create"
+
+
+def live_link(repo: RepoSnapshot) -> str | None:
+    homepage = (repo.homepage or "").strip()
+    return homepage if homepage.startswith("https://") else None
+
+
+def links_for(repo: RepoSnapshot) -> dict[str, str]:
+    """What a visitor can open. A private repo's code link would be a dead end, so it has none."""
+    links = {"live": live_link(repo), "repo": None if repo.private else repo.url}
+    return {name: url for name, url in links.items() if url}
+
+
+def _same_page(url: str | None) -> str:
+    return re.sub(r"^https?://(www\.)?", "", (url or "").strip().lower()).rstrip("/")
+
+
+def find_entry(meta: dict, entries: list[dict]) -> dict | None:
+    """The site's entry for a repo: by its code link, its live link, or its slug.
+
+    Several hand-written entries have no code link. Matching only on that link would
+    treat their repos as new and overwrite the entry.
+    """
+    wanted = {_same_page(meta["url"]), _same_page(meta.get("homepageUrl"))} - {""}
+    for entry in entries:
+        links = entry.get("links", {})
+        if wanted & {_same_page(links.get("repo")), _same_page(links.get("live"))}:
+            return entry
+    slug = slug_for(meta["name"])
+    return next((entry for entry in entries if entry.get("slug") == slug), None)
 
 
 def slug_for(repo_name: str) -> str:

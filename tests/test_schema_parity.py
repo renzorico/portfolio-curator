@@ -194,11 +194,63 @@ CASES_V2: dict[str, dict] = {
     "bad_headline_value_25": _v2(headline={"label": "l", "value": "v" * 25, "source": "s"}),
 }
 
-ALL_CASES = [(1, name) for name in CASES] + [(2, name) for name in CASES_V2]
+_CROWD = {"kind": "crowd", "label": "matches", "shown": "74,848", "value": 74848}
+_SHARE = {"kind": "share", "label": "right", "shown": "55%", "value": 55}
+_BARS = [
+    {"label": "Barcelona listings", "shown": "11,737", "value": 11737},
+    {"label": "Madrid listings", "shown": "18,402", "value": 18402},
+]
+_LOOK = {"palette": "lemon", "teaser": "Why 31 nights?", "hook": "A map.", "figure": _CROWD}
+
+
+def _look(**changes: object) -> dict:
+    look = {k: v for k, v in (_LOOK | changes).items() if v is not _DROP}
+    return _v2(look=look)
+
+
+def _steps(*steps: str) -> dict:
+    return _look(figure={"kind": "steps", "steps": list(steps)})
+
+
+CASES_V3: dict[str, dict] = CASES_V2 | {
+    "valid_look_crowd": _look(),
+    "valid_look_share": _look(figure=_SHARE),
+    "valid_look_share_decimal": _look(figure=_SHARE | {"value": 41.7}),
+    "valid_look_compare": _look(figure={"kind": "compare", "items": _BARS}),
+    "valid_look_steps": _steps("scrape", "clean", "draw"),
+    "valid_look_no_figure": _look(figure=_DROP),
+    "valid_look_texts_at_caps": _look(teaser="t" * 70, hook="h" * 170),
+    "bad_look_palette": _look(palette="#ff0000"),
+    "bad_look_teaser_71": _look(teaser="t" * 71),
+    "bad_look_hook_171": _look(hook="h" * 171),
+    "bad_look_no_hook": _look(hook=_DROP),
+    "bad_look_extra_key": _look(ground="#ff0000"),
+    "bad_look_kind": _look(figure=_CROWD | {"kind": "pie"}),
+    "bad_look_value_zero": _look(figure=_CROWD | {"value": 0}),
+    "bad_look_value_text": _look(figure=_CROWD | {"value": "74848"}),
+    "valid_look_label_80": _look(figure=_CROWD | {"label": "l" * 80}),
+    "bad_look_label_81": _look(figure=_CROWD | {"label": "l" * 81}),
+    "bad_look_shown_25": _look(figure=_CROWD | {"shown": "1" * 25}),
+    "bad_look_share_over_100": _look(figure=_SHARE | {"value": 101}),
+    "bad_look_compare_one": _look(figure={"kind": "compare", "items": _BARS[:1]}),
+    "bad_look_compare_six": _look(figure={"kind": "compare", "items": _BARS * 3}),
+    "bad_look_two_steps": _steps("scrape", "draw"),
+    "bad_look_step_25": _steps("scrape", "clean", "d" * 25),
+    "bad_look_markup": _look(figure={"kind": "svg", "body": "<script>"}),
+    "valid_slug_free": _v2(slug="more-trees"),
+    "bad_slug_more": _v2(slug="more"),
+    "bad_slug_top": _v2(slug="top"),
+}
+
+ALL_CASES = [
+    (version, name)
+    for version, cases in ((1, CASES), (2, CASES_V2), (3, CASES_V3))
+    for name in cases
+]
 
 
 def _cases(version: int) -> dict[str, dict]:
-    return CASES if version == 1 else CASES_V2
+    return {1: CASES, 2: CASES_V2, 3: CASES_V3}[version]
 
 
 def _pydantic_ok(entry: dict, version: int = 1) -> bool:
@@ -224,6 +276,8 @@ def test_enums_match(zod_report):
     assert tuple(enums["sources"]) == schema.ENTRY_SOURCES
     if zod_report.supports_drawing:
         assert tuple(enums["pens"]) == schema.DRAWING_PENS
+    if zod_report.schema_version >= 3:
+        assert tuple(enums["palettes"]) == schema.PALETTE_NAMES
     if enums.get("motifs") is not None:
         assert tuple(enums["motifs"]) == schema.DRAWING_MOTIFS
 
